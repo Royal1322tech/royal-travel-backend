@@ -38,17 +38,7 @@ class RateHawkHotelContentService
             );
         }
 
-        $environment = config(
-            'services.ratehawk.environment',
-            'sandbox'
-        );
-
-        $cacheKey = sprintf(
-            'ratehawk:hotel-content:%s:%s:%s',
-            $environment,
-            $language,
-            $hid
-        );
+        $cacheKey = $this->cacheKey($hid, $language);
 
         return Cache::remember(
             $cacheKey,
@@ -78,6 +68,42 @@ class RateHawkHotelContentService
 
                 return $hotel;
             }
+        );
+    }
+
+    /**
+     * Cache-only read of hotel content: NEVER calls RateHawk. Tries the requested
+     * language, then English (coordinates do not depend on the language).
+     * Returns null when nothing usable is cached or the input is invalid.
+     */
+    public function cached(int|string $hid, string $language = 'en'): ?array
+    {
+        $hid = trim((string) $hid);
+        $language = strtolower(trim($language));
+        if ($hid === '' || ! ctype_digit($hid)) {
+            return null;
+        }
+        $languages = in_array($language, ['en', 'ar'], true) && $language !== 'en'
+            ? [$language, 'en']
+            : ['en'];
+
+        foreach ($languages as $candidate) {
+            $content = Cache::get($this->cacheKey($hid, $candidate));
+            if (is_array($content) && $content !== []) {
+                return $content;
+            }
+        }
+
+        return null;
+    }
+
+    private function cacheKey(string $hid, string $language): string
+    {
+        return sprintf(
+            'ratehawk:hotel-content:%s:%s:%s',
+            config('services.ratehawk.environment', 'sandbox'),
+            $language,
+            $hid
         );
     }
 }
