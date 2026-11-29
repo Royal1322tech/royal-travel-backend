@@ -152,6 +152,23 @@ final class RateHawkDestinationService
         ];
     }
 
+    /**
+     * Centres of the destinations documented to return sandbox inventory.
+     *
+     * @return list<array{slug: string, latitude: float, longitude: float}>
+     */
+    public static function sandboxCentres(): array
+    {
+        $centres = [];
+        foreach (self::LEGACY as $slug => $destination) {
+            if ($destination['sandbox']) {
+                $centres[] = ['slug' => $slug, 'latitude' => (float) $destination['latitude'], 'longitude' => (float) $destination['longitude']];
+            }
+        }
+
+        return $centres;
+    }
+
     /** @return list<string> legacy slugs (canonical form) */
     public static function legacySlugs(): array
     {
