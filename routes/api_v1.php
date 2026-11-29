@@ -197,6 +197,26 @@ Route::get('/b2b/destinations', \App\Http\Controllers\Api\V1\B2B\Hotels\Destinat
 
 /*
 |--------------------------------------------------------------------------
+| Hotel name search and area map - B2B
+|--------------------------------------------------------------------------
+| GET  /api/v1/b2b/hotels/suggest?q=&language=   local catalogue only, never the supplier
+| GET  /api/v1/b2b/hotel-areas?city=             curated areas (sandbox-available only in the sandbox)
+| POST /api/v1/b2b/hotels/map                    one serp/geo per request, coordinates from the catalogue
+*/
+Route::get('/b2b/hotels/suggest', [\App\Http\Controllers\Api\V1\B2B\Hotels\HotelMapSearchController::class, 'suggest'])
+    ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:60,1'])
+    ->name('api.v1.b2b.hotels.suggest');
+
+Route::get('/b2b/hotel-areas', [\App\Http\Controllers\Api\V1\B2B\Hotels\HotelMapSearchController::class, 'areas'])
+    ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:30,1'])
+    ->name('api.v1.b2b.hotel-areas.index');
+
+Route::post('/b2b/hotels/map', [\App\Http\Controllers\Api\V1\B2B\Hotels\HotelMapSearchController::class, 'map'])
+    ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:20,1'])
+    ->name('api.v1.b2b.hotels.map');
+
+/*
+|--------------------------------------------------------------------------
 | Hotel Rooms API - B2B
 |--------------------------------------------------------------------------
 */

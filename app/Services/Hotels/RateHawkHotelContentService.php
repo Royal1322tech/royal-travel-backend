@@ -6,11 +6,13 @@ use App\Services\Suppliers\RateHawk\RateHawkClient;
 use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
 use RuntimeException;
+use Throwable;
 
 class RateHawkHotelContentService
 {
     public function __construct(
-        private readonly RateHawkClient $client
+        private readonly RateHawkClient $client,
+        private readonly HotelCatalogService $catalog,
     ) {
     }
 
@@ -64,6 +66,14 @@ class RateHawkHotelContentService
                     throw new RuntimeException(
                         'RateHawk returned empty hotel content.'
                     );
+                }
+
+                // Write-through to the local catalogue (name search, area map). It reuses
+                // this response: no extra supplier call. A failure never breaks content.
+                try {
+                    $this->catalog->persist($hid, $language, $hotel);
+                } catch (Throwable $exception) {
+                    report($exception);
                 }
 
                 return $hotel;
