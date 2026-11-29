@@ -347,3 +347,18 @@ Route::middleware(['auth:sanctum','b2b.api.permission:bookings.view','throttle:3
  Route::post('/b2b/bookings/{booking}/tickets',[$c,'store'])->whereUuid('booking')->middleware('throttle:5,1,b2b-ticket-create:');
  Route::post('/b2b/tickets/{ticket}/messages',[$c,'reply'])->whereUuid('ticket')->middleware('throttle:10,1,b2b-ticket-reply:');
 });
+
+
+/* Group Quotation Requests - B2B: authenticated, company and user scoped. */
+Route::prefix('b2b/group-quotations')
+    ->name('api.v1.b2b.group-quotations.')
+    ->middleware([
+        'auth:sanctum',
+        'b2b.api.permission:bookings.create',
+        'throttle:20,1,b2b-group-quotations:',
+    ])
+    ->group(function (): void {
+        Route::post('/', [\App\Http\Controllers\Api\V1\B2B\GroupQuotationController::class, 'store'])->name('store');
+        Route::get('/', [\App\Http\Controllers\Api\V1\B2B\GroupQuotationController::class, 'index'])->name('index');
+        Route::get('/{id}', [\App\Http\Controllers\Api\V1\B2B\GroupQuotationController::class, 'show'])->whereUuid('id')->name('show');
+    });

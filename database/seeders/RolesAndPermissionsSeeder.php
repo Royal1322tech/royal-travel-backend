@@ -30,12 +30,20 @@ class RolesAndPermissionsSeeder extends Seeder
             'reports.view',
             'loyalty.view',
             'loyalty.manage',
-            // Admin sidebar pages, matching the grants authorized on staging
-            // (Pricing & Commissions, Exchange Rates, Users, Roles view).
+
+            // Admin sidebar permissions
             'pricing.royal.manage',
             'fx.view',
             'fx.manage',
             'roles.view',
+
+            // Account Review permissions
+            'account_review.view',
+            'account_review.finance',
+
+            // Group Quotation permissions
+            'group_quotations.view',
+            'group_quotations.manage',
         ];
 
         $roles = [
@@ -43,6 +51,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'portal' => 'admin',
                 'permissions' => $permissions,
             ],
+
             'company_admin' => [
                 'portal' => 'b2b',
                 'permissions' => [
@@ -55,10 +64,12 @@ class RolesAndPermissionsSeeder extends Seeder
                     'bookings.cancel',
                     'payments.view',
                     'reports.view',
-                    // Company owners manage their own company's B2B hotel markup.
+
+                    // Company hotel markup
                     'pricing.company.manage',
                 ],
             ],
+
             'company_employee' => [
                 'portal' => 'b2b',
                 'permissions' => [
@@ -71,6 +82,7 @@ class RolesAndPermissionsSeeder extends Seeder
         ];
 
         DB::transaction(function () use ($permissions, $roles) {
+
             foreach ($permissions as $code) {
                 DB::table('rt_permissions')->updateOrInsert(
                     ['code' => $code],
@@ -79,15 +91,16 @@ class RolesAndPermissionsSeeder extends Seeder
             }
 
             foreach ($roles as $code => $data) {
-               $existing = DB::table('rt_roles')
-    ->where('code', $code)
-    ->first();
 
-if ($existing && $existing->portal !== $data['portal']) {
-    throw new \RuntimeException(
-        "Role {$code} already exists in another portal."
-    );
-}
+                $existing = DB::table('rt_roles')
+                    ->where('code', $code)
+                    ->first();
+
+                if ($existing && $existing->portal !== $data['portal']) {
+                    throw new \RuntimeException(
+                        "Role {$code} already exists in another portal."
+                    );
+                }
 
                 if ($existing) {
                     $roleId = $existing->id;
@@ -104,12 +117,12 @@ if ($existing && $existing->portal !== $data['portal']) {
                 }
 
                 foreach ($data['permissions'] as $permissionCode) {
-                    // Role-only codes (e.g. pricing.company.manage) are registered here so a
-                    // fresh install never grants a null permission id.
+
                     DB::table('rt_permissions')->insertOrIgnore([
                         'code' => $permissionCode,
                         'description' => $permissionCode,
                     ]);
+
                     $permissionId = DB::table('rt_permissions')
                         ->where('code', $permissionCode)
                         ->value('id');

@@ -442,3 +442,27 @@ Route::prefix('admin/support-tickets')->name('admin.support.')->middleware(['aut
  Route::get('/{ticket}',[$c,'show'])->whereUuid('ticket')->name('show');
  Route::post('/{ticket}',[$c,'update'])->whereUuid('ticket')->middleware(['admin.permission:bookings.manage','throttle:10,1,admin-support-update:'])->name('update');
 });
+
+// Account Review: independent, read-only hotel booking review.
+Route::prefix('admin/account-review')->name('admin.account-review.')->middleware(['auth','admin.permission:account_review.view'])->group(function(){
+    Route::get('/', [\App\Http\Controllers\Admin\AccountReviewController::class,'index'])->name('index');
+    Route::get('/bookings/{id}', [\App\Http\Controllers\Admin\AccountReviewController::class,'show'])->whereUuid('id')->name('show');
+});
+
+// Group Quotation Requests
+Route::prefix('admin/group-quotations')
+    ->name('admin.group-quotations.')
+    ->middleware(['auth', 'admin.permission:group_quotations.view'])
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\GroupQuotationController::class, 'index'])
+            ->name('index');
+
+        Route::get('/{id}', [\App\Http\Controllers\Admin\GroupQuotationController::class, 'show'])
+            ->whereUuid('id')
+            ->name('show');
+
+        Route::patch('/{id}', [\App\Http\Controllers\Admin\GroupQuotationController::class, 'update'])
+            ->whereUuid('id')
+            ->middleware(['admin.permission:group_quotations.manage', 'throttle:20,1'])
+            ->name('update');
+    });
