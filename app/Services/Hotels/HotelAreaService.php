@@ -73,6 +73,7 @@ final class HotelAreaService
             'longitude' => $longitude,
             'radius_km' => $radius,
             'sandbox_available' => ($area['sandbox_available'] ?? false) === true,
+            'is_default' => ($cityConfig['default_area'] ?? null) === $slug,
         ];
     }
 }

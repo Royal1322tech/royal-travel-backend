@@ -14,6 +14,8 @@
 | Evidence (2026-11-29): cached sandbox hotel/info coordinates inside each radius:
 | Downtown 27/42, Business Bay 24/42, Deira 4/42, Bur Dubai 4/42, all others 0.
 | Cairo is not available in the sandbox.
+|
+| default_area: preselected in the results map for that city (removable by the user).
 */
 
 return [
@@ -21,6 +23,7 @@ return [
         'dubai' => [
             'name_en' => 'Dubai',
             'name_ar' => 'دبي',
+            'default_area' => 'downtown-dubai',
             'areas' => [
                 'downtown-dubai' => ['name_en' => 'Downtown Dubai', 'name_ar' => 'وسط مدينة دبي', 'latitude' => 25.1972, 'longitude' => 55.2744, 'radius_km' => 3.0, 'sandbox_available' => true],
                 'business-bay' => ['name_en' => 'Business Bay', 'name_ar' => 'الخليج التجاري', 'latitude' => 25.1850, 'longitude' => 55.2650, 'radius_km' => 2.5, 'sandbox_available' => true],
@@ -36,6 +39,7 @@ return [
         'cairo' => [
             'name_en' => 'Cairo',
             'name_ar' => 'القاهرة',
+            'default_area' => 'downtown-cairo',
             'areas' => [
                 'nasr-city' => ['name_en' => 'Nasr City', 'name_ar' => 'مدينة نصر', 'latitude' => 30.0566, 'longitude' => 31.3301, 'radius_km' => 5.0, 'sandbox_available' => false],
                 'downtown-cairo' => ['name_en' => 'Downtown (Tahrir)', 'name_ar' => 'وسط البلد', 'latitude' => 30.0444, 'longitude' => 31.2357, 'radius_km' => 2.5, 'sandbox_available' => false],

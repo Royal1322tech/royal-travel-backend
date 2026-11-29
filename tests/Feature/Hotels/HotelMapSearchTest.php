@@ -418,4 +418,85 @@ final class HotelMapSearchTest extends TestCase
         $response = $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $this->mapBody(['language' => 'ar']))->assertOk();
         $this->assertSame(['فندق الخريطة', 'English Only Hotel'], array_column($response->json('data.hotels'), 'name'));
     }
+
+    // ---------- Results map: city mode, reference, default area ----------
+
+    public function test_city_mode_makes_one_serp_geo_at_the_city_centre_and_no_hotel_info(): void
+    {
+        $this->seedCatalogue(7901, 'City Mode Hotel', 25.2050, 55.2700);
+        $this->fakeSupplier([7901, 7902]);
+        [, $token] = $this->b2bMember();
+
+        $body = $this->mapBody(['destination' => 'dubai']);
+        unset($body['area']);
+        $response = $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $body)->assertOk();
+
+        $this->assertSame(['/api/b2b/v3/search/serp/geo/' => 1], $this->calls);
+        $this->assertSame(25.2048, $this->geoPayloads[0]['latitude']);
+        $this->assertSame(55.2708, $this->geoPayloads[0]['longitude']);
+        $this->assertSame(10000, $this->geoPayloads[0]['radius']);
+        $this->assertNull($response->json('area'));
+        $this->assertSame(['type' => 'city', 'slug' => 'dubai', 'city' => 'dubai', 'name_en' => 'Dubai', 'name_ar' => 'دبي',
+            'latitude' => 25.2048, 'longitude' => 55.2708, 'radius_km' => 10], $response->json('reference'));
+        $this->assertSame([7901], array_column($response->json('data.hotels'), 'hid'));
+        $this->assertSame(1, $response->json('data.without_location'));
+    }
+
+    public function test_area_mode_returns_an_area_reference_and_checks_the_destination(): void
+    {
+        $this->fakeSupplier([]);
+        [, $token] = $this->b2bMember();
+
+        $response = $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $this->mapBody(['area' => 'business-bay', 'destination' => 'dubai']))->assertOk();
+        $this->assertSame('area', $response->json('reference.type'));
+        $this->assertSame('business-bay', $response->json('reference.slug'));
+        $this->assertSame('الخليج التجاري', $response->json('reference.name_ar'));
+        $this->assertSame(2500, $this->geoPayloads[0]['radius']);
+        $this->assertSame(['/api/b2b/v3/search/serp/geo/' => 1], $this->calls);
+
+        // An area of another city is refused without a supplier call.
+        $this->calls = [];
+        $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $this->mapBody(['area' => 'business-bay', 'destination' => 'paris']))->assertStatus(422)->assertJsonPath('code', 'AREA_NOT_FOUND');
+        $this->assertSame([], $this->calls);
+    }
+
+    public function test_city_mode_follows_the_sandbox_rules_and_refuses_regions(): void
+    {
+        $this->fakeSupplier([]);
+        [, $token] = $this->b2bMember();
+        $city = function (string $destination) use ($token) {
+            $body = $this->mapBody(['destination' => $destination]);
+            unset($body['area']);
+
+            return $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $body);
+        };
+
+        $city('paris')->assertOk()->assertJsonPath('reference.name_en', 'Paris');
+        $city('la')->assertOk()->assertJsonPath('reference.slug', 'los-angeles');
+        $city('cairo')->assertStatus(422)->assertJsonPath('code', 'DESTINATION_NOT_MAPPABLE');
+        $city('region:6053839')->assertStatus(422)->assertJsonPath('code', 'DESTINATION_NOT_MAPPABLE');
+        $city('nowhere')->assertStatus(422);
+        $this->assertSame(2, count($this->geoPayloads), 'refused destinations make no supplier call');
+
+        $body = $this->mapBody();
+        unset($body['area']);
+        $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $body)->assertStatus(422)->assertJsonValidationErrors(['area', 'destination']);
+
+        config(['services.ratehawk.environment' => 'production', 'services.ratehawk.destination_scope' => 'all']);
+        $city('cairo')->assertOk()->assertJsonPath('reference.name_ar', 'القاهرة');
+    }
+
+    public function test_areas_return_the_default_area_per_city(): void
+    {
+        [, $token] = $this->b2bMember();
+
+        $dubai = $this->withToken($token)->getJson('/api/v1/b2b/hotel-areas?city=dubai')->assertOk();
+        $this->assertSame(['dubai' => 'downtown-dubai'], $dubai->json('defaults'));
+        $this->assertSame(['downtown-dubai'], array_column(array_filter($dubai->json('data'), fn ($a) => $a['is_default']), 'slug'));
+        $this->assertSame([], (array) $this->withToken($token)->getJson('/api/v1/b2b/hotel-areas?city=paris')->assertOk()->json('defaults'));
+
+        config(['services.ratehawk.environment' => 'production']);
+        $all = $this->withToken($token)->getJson('/api/v1/b2b/hotel-areas')->assertOk();
+        $this->assertSame(['dubai' => 'downtown-dubai', 'cairo' => 'downtown-cairo'], $all->json('defaults'));
+    }
 }

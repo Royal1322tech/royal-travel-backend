@@ -56,7 +56,9 @@ final class HotelMapSearchController extends Controller
                 unset($area['sandbox_available']);
 
                 return $area;
-            }, $areas->all($data['city'] ?? null)),
+            }, $list = $areas->all($data['city'] ?? null)),
+            // The preselected area per city (only when that area is offered here).
+            'defaults' => (object) array_column(array_filter($list, fn (array $area) => $area['is_default']), 'slug', 'city'),
         ]);
     }
 
@@ -70,7 +72,7 @@ final class HotelMapSearchController extends Controller
         $result = $map->map($request->validated(), 'b2b');
         $status = match ($result['code'] ?? null) {
             'HOTEL_SUPPLIER_UNAVAILABLE', 'HOTEL_SEARCH_NOT_READY' => 503,
-            'AREA_NOT_FOUND' => 422,
+            'AREA_NOT_FOUND', 'DESTINATION_NOT_MAPPABLE' => 422,
             default => ($result['success'] ?? false) === true ? 200 : 500,
         };
 
