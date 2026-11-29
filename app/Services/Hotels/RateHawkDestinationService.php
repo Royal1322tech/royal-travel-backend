@@ -153,6 +153,35 @@ final class RateHawkDestinationService
     }
 
     /**
+     * A legacy city destination (slug or alias) with its centre and search radius, as used by the
+     * main hotel search. Region tokens have no centre and return null.
+     *
+     * @return array{slug: string, name_en: string, name_ar: string, latitude: float, longitude: float, radius_km: float, sandbox: bool}|null
+     */
+    public function city(string $token): ?array
+    {
+        $token = strtolower(trim($token));
+        if (preg_match(self::TOKEN_PATTERN, $token) !== 1 || str_starts_with($token, 'region:')) {
+            return null;
+        }
+        $slug = self::LEGACY_ALIASES[$token] ?? $token;
+        $legacy = self::LEGACY[$slug] ?? null;
+        if ($legacy === null) {
+            return null;
+        }
+
+        return [
+            'slug' => $slug,
+            'name_en' => $legacy['name'],
+            'name_ar' => $legacy['name_ar'],
+            'latitude' => (float) $legacy['latitude'],
+            'longitude' => (float) $legacy['longitude'],
+            'radius_km' => self::LEGACY_RADIUS_METRES / 1000,
+            'sandbox' => $legacy['sandbox'],
+        ];
+    }
+
+    /**
      * Centres of the destinations documented to return sandbox inventory.
      *
      * @return list<array{slug: string, latitude: float, longitude: float}>

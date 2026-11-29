@@ -21,6 +21,7 @@ final class HotelAreaMapService
         private readonly RateHawkSearchService $rateHawk,
         private readonly HotelAreaService $areas,
         private readonly HotelCatalogService $catalog,
+        private readonly RateHawkDestinationService $destinations,
     ) {}
 
     public function map(array $params, string $channel = 'b2b'): array
@@ -28,10 +29,11 @@ final class HotelAreaMapService
         if (!$this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel')) {
             return $this->failure('HOTEL_SUPPLIER_UNAVAILABLE', 'Hotel search is currently unavailable.');
         }
-        $area = $this->areas->find((string) ($params['area'] ?? ''));
-        if ($area === null) {
-            return $this->failure('AREA_NOT_FOUND', 'Area is not supported.');
+        $target = $this->target($params);
+        if (isset($target['error'])) {
+            return $this->failure($target['error'], $target['message']);
         }
+        ['area' => $area, 'reference' => $reference] = $target;
         $language = ($params['language'] ?? 'en') === 'ar' ? 'ar' : 'en';
 
         try {
@@ -42,9 +44,9 @@ final class HotelAreaMapService
                 'language' => $language,
                 'guests' => $params['guests'] ?? null,
                 'currency' => 'USD',
-                'latitude' => $area['latitude'],
-                'longitude' => $area['longitude'],
-                'radius' => (int) round($area['radius_km'] * 1000),
+                'latitude' => $reference['latitude'],
+                'longitude' => $reference['longitude'],
+                'radius' => (int) round($reference['radius_km'] * 1000),
             ]);
         } catch (Throwable $exception) {
             report($exception);
@@ -83,6 +85,7 @@ final class HotelAreaMapService
             'code' => 'HOTEL_AREA_MAP',
             'message' => 'Hotels available in the area. Prices are shown on the rooms page.',
             'area' => $area,
+            'reference' => $reference,
             'data' => [
                 'hotels' => array_slice($hotels, 0, self::MAX_HOTELS),
                 'total' => count($hids),
@@ -91,6 +94,54 @@ final class HotelAreaMapService
                 'truncated' => count($hotels) > self::MAX_HOTELS,
             ],
         ];
+    }
+
+    /**
+     * Area mode (a curated area slug) or city mode (a destination city slug, centre and radius as in
+     * the main hotel search). In the sandbox, or with the sandbox_known destination scope, only
+     * sandbox cities and sandbox-available areas are accepted.
+     *
+     * @return array{area: ?array, reference: array}|array{error: string, message: string}
+     */
+    private function target(array $params): array
+    {
+        $areaSlug = is_string($params['area'] ?? null) ? $params['area'] : '';
+        $destination = is_string($params['destination'] ?? null) ? $params['destination'] : '';
+        if ($areaSlug !== '') {
+            $area = $this->areas->find($areaSlug);
+            if ($area === null) {
+                return ['error' => 'AREA_NOT_FOUND', 'message' => 'Area is not supported.'];
+            }
+            $city = $destination !== '' ? $this->destinations->city($destination) : null;
+            if ($destination !== '' && ($city === null || $city['slug'] !== $area['city'])) {
+                return ['error' => 'AREA_NOT_FOUND', 'message' => 'Area does not belong to this destination.'];
+            }
+
+            return ['area' => $area, 'reference' => [
+                'type' => 'area', 'slug' => $area['slug'], 'city' => $area['city'],
+                'name_en' => $area['name_en'], 'name_ar' => $area['name_ar'],
+                'latitude' => $area['latitude'], 'longitude' => $area['longitude'], 'radius_km' => $area['radius_km'],
+            ]];
+        }
+
+        $city = $this->destinations->city($destination);
+        if ($city === null) {
+            return ['error' => 'DESTINATION_NOT_MAPPABLE', 'message' => 'The map is not available for this destination.'];
+        }
+        if (self::sandboxRules() && !$city['sandbox']) {
+            return ['error' => 'DESTINATION_NOT_MAPPABLE', 'message' => 'The map is not available for this destination.'];
+        }
+
+        return ['area' => null, 'reference' => [
+            'type' => 'city', 'slug' => $city['slug'], 'city' => $city['slug'],
+            'name_en' => $city['name_en'], 'name_ar' => $city['name_ar'],
+            'latitude' => $city['latitude'], 'longitude' => $city['longitude'], 'radius_km' => $city['radius_km'],
+        ]];
+    }
+
+    private static function sandboxRules(): bool
+    {
+        return HotelAreaService::sandboxOnly() || RateHawkDestinationService::scope() === 'sandbox_known';
     }
 
     private function failure(string $code, string $message): array
