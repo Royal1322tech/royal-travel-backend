@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1\B2B\Hotels;
 
 use App\Http\Controllers\Controller;
+use App\Services\Hotels\RateHawkHotelContentService;
 use App\Services\Hotels\RateHawkHotelpageService;
+use App\Services\Hotels\RateHawkPublicHotelProjector;
 use App\Services\Hotels\RateHawkPrebookService;
 use App\Services\Hotels\RateHawkRateNormalizer;
 use App\Services\Hotels\RateHawkPriceResolver;
@@ -177,7 +179,8 @@ final class HotelRoomsApiController extends Controller
         Request $request,
         int $hid,
         RateHawkHotelpageService $hotelpage,
-        RateHawkRateNormalizer $normalizer
+        RateHawkRateNormalizer $normalizer,
+        RateHawkHotelContentService $content
     ): JsonResponse {
         $userId = $this->userId($request);
         $companyId = $this->companyId($request);
@@ -324,8 +327,15 @@ final class HotelRoomsApiController extends Controller
             now()->addMinutes(15)
         );
 
+        // Location for the "View location" button: cache-only, never a new supplier call.
+        $cachedContent = $content->cached($hid, (string) ($data['language'] ?? 'en'));
+
         return response()->json([
             'hotel_hid' => $hid,
+            'hotel' => [
+                'latitude' => RateHawkPublicHotelProjector::coordinate($cachedContent['latitude'] ?? null, 90.0),
+                'longitude' => RateHawkPublicHotelProjector::coordinate($cachedContent['longitude'] ?? null, 180.0),
+            ],
             'rooms_token' => $token,
             'expires_in_seconds' => 900,
             'total' => count($public),
