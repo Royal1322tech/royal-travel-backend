@@ -148,6 +148,29 @@ final class HotelCatalogService
         return $located;
     }
 
+    /**
+     * The hids (of those given) that already have a catalogue row, with or without coordinates.
+     *
+     * @param list<int> $hids
+     * @return list<int>
+     */
+    public function knownHids(array $hids): array
+    {
+        $hids = array_values(array_unique(array_filter($hids, fn ($hid) => is_int($hid) && $hid > 0)));
+        if ($hids === [] || ($supplierId = $this->supplierId()) === null) {
+            return [];
+        }
+        $known = [];
+        foreach (array_chunk($hids, 500) as $chunk) {
+            foreach (DB::table('rt_supplier_hotels')->where('supplier_id', $supplierId)
+                ->whereIn('external_hotel_id', array_map('strval', $chunk))->pluck('external_hotel_id') as $hid) {
+                $known[] = (int) $hid;
+            }
+        }
+
+        return $known;
+    }
+
     private function catalogue(string $supplierId, bool $sandboxOnly)
     {
         $query = DB::table('rt_hotels as h')

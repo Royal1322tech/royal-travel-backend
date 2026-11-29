@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Hotels\HotelCatalogService;
-use Illuminate\Cache\RedisStore;
+use App\Support\CachedHotelContentKeys;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
@@ -84,28 +84,6 @@ final class SeedHotelsFromCache extends Command
     /** @return list<string>|null hids found in the Redis cache, or null when the store is not Redis */
     private function discoverCachedHids(): ?array
     {
-        $store = Cache::getStore();
-        if (!$store instanceof RedisStore) {
-            return null;
-        }
-        $environment = (string) config('services.ratehawk.environment', 'sandbox');
-        $pattern = '*ratehawk:hotel-content:' . $environment . ':*';
-        $connection = $store->connection();
-        $hids = [];
-        $cursor = null;
-        do {
-            $result = $connection->scan($cursor ?? 0, ['match' => $pattern, 'count' => 500]);
-            if ($result === false || !is_array($result)) {
-                break;
-            }
-            [$cursor, $keys] = $result;
-            foreach ((array) $keys as $key) {
-                if (preg_match('/:(?:en|ar):([1-9][0-9]{0,18})$/', (string) $key, $match)) {
-                    $hids[$match[1]] = true;
-                }
-            }
-        } while ((string) $cursor !== '0' && $cursor !== 0);
-
-        return array_map('strval', array_keys($hids));
+        return CachedHotelContentKeys::hids((string) config('services.ratehawk.environment', 'sandbox'));
     }
 }
