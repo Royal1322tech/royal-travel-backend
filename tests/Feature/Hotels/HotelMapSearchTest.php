@@ -219,6 +219,9 @@ final class HotelMapSearchTest extends TestCase
 
     public function test_seed_from_cache_without_redis_asks_for_hids(): void
     {
+        // CI runs with a Redis cache; this case is about a non-Redis store.
+        config(['cache.default' => 'array']);
+        app('cache')->forgetDriver('array');
         $this->fakeSupplier();
         $this->artisan('hotels:seed-from-cache')->expectsOutputToContain('Pass --hid')->assertSuccessful();
         $this->assertSame([], $this->calls);
