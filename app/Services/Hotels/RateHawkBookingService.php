@@ -64,10 +64,11 @@ final class RateHawkBookingService
         array $rooms,
         string $contactEmail,
         string $contactPhone,
-        ?string $hotelComment = null
+        ?string $hotelComment = null,
+        ?string $resaleAmount = null,
     ): array {
         $payload = $this->buildFinishPayload(
-            $partnerOrderId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment
+            $partnerOrderId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment, $resaleAmount
         );
 
         // IMPORTANT: On HTTP timeout/5xx or API error 'timeout'/'unknown', do not
@@ -119,7 +120,8 @@ final class RateHawkBookingService
         array $rooms,
         string $contactEmail,
         string $contactPhone,
-        ?string $hotelComment = null
+        ?string $hotelComment = null,
+        ?string $resaleAmount = null,
     ): array {
         self::assertUuid($partnerOrderId);
         if (($bookingForm['partner_order_id'] ?? null) !== $partnerOrderId) {
@@ -190,6 +192,13 @@ final class RateHawkBookingService
         if ($hotelComment !== null) {
             $payload['user']['comment'] = $hotelComment;
         }
+        if ($resaleAmount !== null) {
+            if (!self::validAmount($resaleAmount) || bccomp($resaleAmount, '1.00', 2) < 0) {
+                throw new InvalidArgumentException('Invalid resale amount.');
+            }
+            $payload['partner']['amount_sell_b2b2c'] = $resaleAmount;
+        }
+
         return $payload;
     }
 

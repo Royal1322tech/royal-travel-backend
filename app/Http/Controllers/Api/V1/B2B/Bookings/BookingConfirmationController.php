@@ -64,7 +64,11 @@ final class BookingConfirmationController extends Controller
             $at=\Illuminate\Support\Carbon::parse($offer->prebook_verified_at);
             if ($at->isFuture() || $at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
             abort_unless(DB::table('rt_suppliers')->where('id',$b->supplier_id)->where('code','RATEHAWK')->where('adapter_code','RATEHAWK')->where('status','active')->exists(),409,'Supplier unavailable.');
-            $email=Crypt::decryptString($contact->email_encrypted); $phone=Crypt::decryptString($contact->phone_encrypted);
+            $supplierEmail = (string) config('booking_mail.royal_inbox');
+            abort_unless(filter_var($supplierEmail, FILTER_VALIDATE_EMAIL), 503, 'Booking contact configuration unavailable.');
+            $phone = Crypt::decryptString($contact->phone_encrypted);
+            $resaleAmount = bcadd((string) $b->approved_total, '0', 2);
+            abort_unless(bccomp($resaleAmount, '1.00', 2) >= 0, 409, 'Invalid supplier resale price.');
             $rooms=[];
             foreach(DB::table('rt_booking_guests')->where('booking_id',$booking)->orderBy('room_index')->get() as $g) {
                 abort_unless($g->room_index!==null,409,'Missing room assignment.');
@@ -78,7 +82,7 @@ final class BookingConfirmationController extends Controller
             if ($a->state==='prepared') { $form=$flow->createForm($booking,$offer->prebook_hash,$request->ip()); }
             else { $stored=DB::table('rt_ratehawk_booking_forms')->where('attempt_id',$a->id)->first(); abort_unless($stored,409,'Manual form recovery required.'); $form=json_decode(Crypt::decryptString($stored->response_encrypted),true,512,JSON_THROW_ON_ERROR); }
             if ($at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
-            $flow->startBooking($booking,$form,$rooms,$email,$phone);
+            $flow->startBooking($booking, $form, $rooms, $supplierEmail, $phone, resaleAmount: $resaleAmount);
             $flow->reconcile($booking);
             return $this->status($request,$booking);
         } catch (\RuntimeException $e) {

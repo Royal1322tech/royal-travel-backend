@@ -104,9 +104,10 @@ final class RateHawkBookingOrchestrator
         string $contactEmail,
         string $contactPhone,
         ?string $hotelComment = null,
+        ?string $resaleAmount = null,
     ): array {
         // Reject invalid local input before the irreversible supplier-send marker.
-        $this->validateFinishInput($bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment);
+        $this->validateFinishInput($bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment, $resaleAmount);
         $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
         try {
             $result = $this->rateHawk->startBooking(
@@ -116,6 +117,7 @@ final class RateHawkBookingOrchestrator
                 $contactEmail,
                 $contactPhone,
                 $hotelComment,
+                $resaleAmount,
             );
         } catch (Throwable $e) {
             $this->recordError($attempt->id, $e);
@@ -202,6 +204,37 @@ final class RateHawkBookingOrchestrator
                 $locked->state = 'confirmed';
                 $locked->finished_at = now();
                 $locked->save();
+
+                DB::afterCommit(function () use ($bookingId): void {
+                    try {
+                        $invoice = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
+
+                        DB::transaction(function () use ($invoice, $bookingId): void {
+                            $booking = Booking::query()
+                                ->whereKey($bookingId)
+                                ->lockForUpdate()
+                                ->firstOrFail();
+
+                            if (!DB::table('rt_b2b_invoice_mail_deliveries')
+                                ->where('booking_id', $bookingId)->exists()) {
+                                $invoice->record($booking);
+                            }
+                        });
+
+                        $invoice->deliver($bookingId);
+                    } catch (Throwable $error) {
+                        \Illuminate\Support\Facades\Log::error(
+                            'Confirmed booking invoice requires review.',
+                            [
+                                'booking_id' => $bookingId,
+                                'error_type' => get_class($error),
+                            ]
+                        );
+                    }
+                });
+                DB::afterCommit(function () use ($bookingId): void {
+                    app(\App\Services\Bookings\RoyalInternalBookingMail::class)->send($bookingId);
+                });
             });
             return ['status' => 'ok', 'booking_id' => $bookingId];
         }
@@ -234,6 +267,7 @@ final class RateHawkBookingOrchestrator
         string $email,
         string $phone,
         ?string $comment,
+        ?string $resaleAmount = null,
     ): void {
         $attempt = $this->attempt($bookingId);
         if ($attempt === null || $attempt->state !== 'form_ready') {
@@ -314,7 +348,7 @@ final class RateHawkBookingOrchestrator
         // check also runs BEFORE the irreversible finish_unknown marker.
         try {
             $this->rateHawk->buildFinishPayload(
-                (string) $attempt->request_key, $form, $rooms, $email, $phone, $comment
+                (string) $attempt->request_key, $form, $rooms, $email, $phone, $comment, $resaleAmount
             );
         } catch (Throwable $e) {
             throw new RuntimeException('Invalid booking finish input: ' . $e->getMessage(), 0, $e);
