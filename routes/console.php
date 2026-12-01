@@ -10,3 +10,7 @@ Artisan::command('inspire', function () {
 
 // Requires Laravel scheduler on the server (php artisan schedule:run every minute).
 Schedule::command('loyalty:sync')->hourly()->withoutOverlapping();
+
+Schedule::command('bookings:reconcile-b2b-hotels')
+    ->everyMinute()
+    ->withoutOverlapping(15);
