@@ -57,5 +57,6 @@
             @endif
         </section>
     @endif
+@include('admin.bookings.cancellation')
 </div>
 @endsection

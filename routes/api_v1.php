@@ -362,3 +362,12 @@ Route::prefix('b2b/group-quotations')
         Route::get('/', [\App\Http\Controllers\Api\V1\B2B\GroupQuotationController::class, 'index'])->name('index');
         Route::get('/{id}', [\App\Http\Controllers\Api\V1\B2B\GroupQuotationController::class, 'show'])->whereUuid('id')->name('show');
     });
+
+
+Route::prefix('b2b/bookings/{booking}')->middleware(['auth:sanctum','b2b.api.permission:bookings.view','throttle:20,1,royal-cancel:'])->group(function(){
+ $c=\App\Http\Controllers\Api\V1\B2B\Bookings\BookingCancellationController::class;
+ Route::get('/cancellation-policy',[$c,'policy'])->whereUuid('booking');
+ Route::post('/cancellation-preview',[$c,'policy'])->whereUuid('booking');
+ Route::get('/cancellation-status',[$c,'status'])->whereUuid('booking');
+ Route::post('/cancel',[$c,'store'])->whereUuid('booking')->middleware('b2b.api.permission:bookings.cancel');
+});

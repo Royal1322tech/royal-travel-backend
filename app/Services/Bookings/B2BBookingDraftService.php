@@ -169,6 +169,7 @@ final class B2BBookingDraftService
                 'supplier_id' => $supplierId, 'approved_total' => $purchase, 'version' => 1,
                 'created_at' => $now, 'updated_at' => $now,
             ]);
+            \App\Services\Bookings\RoyalCancellationPolicy::save($bookingId, $review['rate']);
             DB::table('rt_hotel_booking_details')->insert([
                 'booking_id' => $bookingId,
                 // RateHawk hid is numeric, not the UUID of rt_hotels.

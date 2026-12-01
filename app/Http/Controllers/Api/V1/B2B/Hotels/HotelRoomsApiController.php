@@ -290,6 +290,7 @@ final class HotelRoomsApiController extends Controller
 
             $public[] = [
                 'rate_index' => $index,
+                'cancellation_policy' => \App\Services\Bookings\RoyalCancellationPolicy::publicPolicy(\App\Services\Bookings\RoyalCancellationPolicy::extract($rate)),
                 'room_name' =>
                     $normalized['room']['name'] ?? null,
                 'bedding_type' =>
@@ -527,6 +528,7 @@ final class HotelRoomsApiController extends Controller
 
         return response()->json([
             'status' => 'rechecked',
+            'cancellation_policy' => \App\Services\Bookings\RoyalCancellationPolicy::publicPolicy(\App\Services\Bookings\RoyalCancellationPolicy::extract($result['rate'])),
             'review_token' => $reviewToken,
             'expires_in_seconds' => 600,
             'price_changed' => $priceChanged,
