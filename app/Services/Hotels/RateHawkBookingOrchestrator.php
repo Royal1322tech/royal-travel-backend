@@ -205,9 +205,33 @@ final class RateHawkBookingOrchestrator
                 $locked->finished_at = now();
                 $locked->save();
 
-                $invoice = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
-                $invoice->record($booking);
-                DB::afterCommit(fn () => $invoice->deliver($bookingId));
+                DB::afterCommit(function () use ($bookingId): void {
+                    try {
+                        $invoice = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
+
+                        DB::transaction(function () use ($invoice, $bookingId): void {
+                            $booking = Booking::query()
+                                ->whereKey($bookingId)
+                                ->lockForUpdate()
+                                ->firstOrFail();
+
+                            if (!DB::table('rt_b2b_invoice_mail_deliveries')
+                                ->where('booking_id', $bookingId)->exists()) {
+                                $invoice->record($booking);
+                            }
+                        });
+
+                        $invoice->deliver($bookingId);
+                    } catch (Throwable $error) {
+                        \Illuminate\Support\Facades\Log::error(
+                            'Confirmed booking invoice requires review.',
+                            [
+                                'booking_id' => $bookingId,
+                                'error_type' => get_class($error),
+                            ]
+                        );
+                    }
+                });
                 DB::afterCommit(function () use ($bookingId): void {
                     app(\App\Services\Bookings\RoyalInternalBookingMail::class)->send($bookingId);
                 });

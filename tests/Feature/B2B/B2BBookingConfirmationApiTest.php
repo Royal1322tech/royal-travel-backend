@@ -165,7 +165,10 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $finish = collect($supplier->calls)->firstWhere(0, 'finish')[1];
         $this->assertSame(['type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD'], $finish['payment_type']);
-        $this->assertSame(['email' => 'agent@example.com', 'phone' => '+201000000001'], $finish['user']);
+        $this->assertSame([
+            'email' => config('booking_mail.royal_inbox'),
+            'phone' => '+201000000001',
+        ], $finish['user']);
         $this->assertCount(3, $finish['rooms'][0]['guests']);
         $this->assertSame(['form', 'finish', 'status'], array_column($supplier->calls, 0));
 
