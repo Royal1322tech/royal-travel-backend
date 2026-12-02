@@ -211,6 +211,14 @@ Route::get('/b2b/hotel-areas', [\App\Http\Controllers\Api\V1\B2B\Hotels\HotelMap
     ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:30,1'])
     ->name('api.v1.b2b.hotel-areas.index');
 
+Route::get('/b2b/places/suggest', [\App\Http\Controllers\Api\V1\B2B\Hotels\PlaceSearchController::class, 'suggest'])
+    ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:30,1,b2b-places-suggest:'])
+    ->name('api.v1.b2b.places.suggest');
+
+Route::get('/b2b/places/details', [\App\Http\Controllers\Api\V1\B2B\Hotels\PlaceSearchController::class, 'details'])
+    ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:20,1,b2b-places-details:'])
+    ->name('api.v1.b2b.places.details');
+
 Route::post('/b2b/hotels/map', [\App\Http\Controllers\Api\V1\B2B\Hotels\HotelMapSearchController::class, 'map'])
     ->middleware(['auth:sanctum', 'b2b.api.permission:hotels.view', 'throttle:20,1'])
     ->name('api.v1.b2b.hotels.map');

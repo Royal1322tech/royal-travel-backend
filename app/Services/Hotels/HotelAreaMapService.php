@@ -8,7 +8,7 @@ use App\Services\Suppliers\SupplierEntitlementService;
 use Throwable;
 
 /**
- * "Search on map": ONE serp/geo search at the area centre and radius, joined to the
+ * "Search on map": ONE serp/geo search at the reference point and radius, joined to the
  * coordinates stored in the local catalogue. Never calls hotel/info and returns no prices.
  * Hotels the supplier returned but whose coordinates are not stored yet are only counted.
  */
@@ -97,9 +97,8 @@ final class HotelAreaMapService
     }
 
     /**
-     * Area mode (a curated area slug) or city mode (a destination city slug, centre and radius as in
-     * the main hotel search). In the sandbox, or with the sandbox_known destination scope, only
-     * sandbox cities and sandbox-available areas are accepted.
+     * A selected point takes precedence over the curated area or city centre. City and area
+     * modes keep their existing sandbox restrictions.
      *
      * @return array{area: ?array, reference: array}|array{error: string, message: string}
      */
@@ -107,6 +106,16 @@ final class HotelAreaMapService
     {
         $areaSlug = is_string($params['area'] ?? null) ? $params['area'] : '';
         $destination = is_string($params['destination'] ?? null) ? $params['destination'] : '';
+        if (isset($params['latitude'], $params['longitude'], $params['radius'])) {
+            return ['area' => null, 'reference' => [
+                'type' => 'place',
+                'destination' => $destination !== '' ? $destination : null,
+                'latitude' => (float) $params['latitude'],
+                'longitude' => (float) $params['longitude'],
+                'radius_km' => (int) $params['radius'] / 1000,
+            ]];
+        }
+
         if ($areaSlug !== '') {
             $area = $this->areas->find($areaSlug);
             if ($area === null) {

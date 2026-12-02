@@ -69,6 +69,10 @@ return [
         'destination_scope' => env('RATEHAWK_DESTINATION_SCOPE', 'all'),
     ],
 
+    'google_places' => [
+        'api_key' => env('GOOGLE_PLACES_API_KEY'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Open Exchange Rates API
