@@ -521,25 +521,15 @@ final class HotelMapSearchTest extends TestCase
 
     public function test_hospital_suggestion_details_and_map_use_the_same_session_and_selected_point(): void
     {
-        config(['services.google_places.api_key' => 'fake-places-key']);
+        config(['services.photon.base_url' => 'https://photon.example.test']);
         Http::preventStrayRequests();
-        Http::fake([
-            'https://places.googleapis.com/v1/places:autocomplete' => Http::response([
-                'suggestions' => [['placePrediction' => [
-                    'placeId' => 'ChIJ_test_hospital',
-                    'structuredFormat' => [
-                        'mainText' => ['text' => 'Dubai Hospital'],
-                        'secondaryText' => ['text' => 'Al Khaleej Street, Dubai'],
-                    ],
-                ]]],
-            ]),
-            'https://places.googleapis.com/v1/places/ChIJ_test_hospital?*' => Http::response([
-                'displayName' => ['text' => 'Dubai Hospital'],
-                'formattedAddress' => 'Al Khaleej Street, Dubai',
-                'location' => ['latitude' => 25.275, 'longitude' => 55.323],
-            ]),
-        ]);
-        $this->seedCatalogue(7952, 'Hotel near Dubai Hospital', 25.276, 55.323);
+        Http::fake(['https://photon.example.test/api/*' => Http::response([
+            'features' => [
+                $this->photonFeature(98642909, 25.2848034, 55.3215493),
+                $this->photonFeature(12, 25.33, 55.40),
+            ],
+        ])]);
+        $this->seedCatalogue(7952, 'Hotel near Dubai Hospital', 25.285, 55.322);
         $this->fakeSupplier([7952]);
         [, $token] = $this->b2bMember();
         $session = ['destination' => 'dubai', 'language' => 'en', 'session_token' => (string) Str::uuid()];
@@ -548,32 +538,40 @@ final class HotelMapSearchTest extends TestCase
             ->getJson('/api/v1/b2b/places/suggest?' . http_build_query($session + ['q' => 'Dubai Hospital']))
             ->assertOk()
             ->assertJsonPath('code', 'OK')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.place_id', 'osm-W98642909')
             ->assertJsonPath('data.0.name', 'Dubai Hospital')
-            ->assertJsonPath('data.0.address', 'Al Khaleej Street, Dubai')
+            ->assertJsonPath('data.0.address', 'Al Khaleej Street, Dubai, United Arab Emirates')
             ->json('data.0');
 
         $place = $this->withToken($token)
             ->getJson('/api/v1/b2b/places/details?' . http_build_query($session + ['place_id' => $suggestion['place_id']]))
             ->assertOk()
             ->assertJsonPath('data.name', 'Dubai Hospital')
-            ->assertJsonPath('data.address', 'Al Khaleej Street, Dubai')
+            ->assertJsonPath('data.address', 'Al Khaleej Street, Dubai, United Arab Emirates')
             ->json('data');
 
-        Http::assertSentCount(2);
-        [$autocomplete, $details] = Http::recorded()->map(fn (array $pair) => $pair[0])->all();
-        $this->assertSame('POST', $autocomplete->method());
-        $this->assertSame('Dubai Hospital', $autocomplete['input']);
-        $this->assertSame('en', $autocomplete['languageCode']);
-        $this->assertSame($session['session_token'], $autocomplete['sessionToken']);
-        $this->assertEquals([
-            'center' => ['latitude' => 25.2048, 'longitude' => 55.2708],
-            'radius' => 10000,
-        ], $autocomplete['locationRestriction']['circle']);
-        $this->assertTrue($autocomplete->hasHeader('X-Goog-Api-Key', 'fake-places-key'));
-        $this->assertSame('GET', $details->method());
-        $this->assertTrue($details->hasHeader('X-Goog-FieldMask', 'displayName,formattedAddress,location'));
-        parse_str(parse_url($details->url(), PHP_URL_QUERY), $detailsQuery);
-        $this->assertSame($session['session_token'], $detailsQuery['sessionToken']);
+        Http::assertSentCount(1);
+        [$autocomplete] = Http::recorded()->first();
+        $this->assertSame('GET', $autocomplete->method());
+        parse_str(parse_url($autocomplete->url(), PHP_URL_QUERY), $query);
+        $this->assertSame('Dubai Hospital', $query['q']);
+        $this->assertSame('en', $query['lang']);
+        $this->assertSame('5', $query['limit']);
+        $this->assertArrayNotHasKey('session_token', $query);
+        [$west, $south, $east, $north] = explode(',', $query['bbox']);
+        $this->assertTrue($west < 55.3215493 && $east > 55.3215493 && $south < 25.2848034 && $north > 25.2848034);
+
+        $changedSession = array_replace($session, ['session_token' => (string) Str::uuid()]);
+        $this->getJson('/api/v1/b2b/places/details?' . http_build_query($changedSession + ['place_id' => $suggestion['place_id']]))
+            ->assertNotFound()->assertJsonPath('code', 'PLACE_NOT_FOUND');
+        $this->getJson('/api/v1/b2b/places/details?' . http_build_query($session + ['place_id' => 'osm-W12']))
+            ->assertNotFound();
+        $this->getJson('/api/v1/b2b/places/details?' . http_build_query(array_replace($session, ['destination' => 'paris']) + ['place_id' => $suggestion['place_id']]))
+            ->assertNotFound();
+        $this->getJson('/api/v1/b2b/places/details?' . http_build_query($session + ['place_id' => $suggestion['place_id']]))
+            ->assertOk();
+        Http::assertSentCount(1);
 
         $body = $this->mapBody([
             'destination' => 'dubai',
@@ -587,8 +585,8 @@ final class HotelMapSearchTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/b2b/hotels/map', $body)
             ->assertOk()
             ->assertJsonPath('reference.type', 'place')
-            ->assertJsonPath('reference.latitude', 25.275)
-            ->assertJsonPath('reference.longitude', 55.323)
+            ->assertJsonPath('reference.latitude', 25.2848034)
+            ->assertJsonPath('reference.longitude', 55.3215493)
             ->assertJsonPath('data.hotels.0.hid', 7952);
 
         $this->assertSame(['/api/b2b/v3/search/serp/geo/' => 1], $this->calls);
@@ -599,7 +597,7 @@ final class HotelMapSearchTest extends TestCase
 
     public function test_place_routes_reject_invalid_requests_and_require_configuration(): void
     {
-        config(['services.google_places.api_key' => null]);
+        config(['services.photon.base_url' => null]);
         Http::fake();
         $session = ['destination' => 'dubai', 'session_token' => (string) Str::uuid()];
         $suggest = '/api/v1/b2b/places/suggest?';
@@ -622,64 +620,58 @@ final class HotelMapSearchTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_places_report_empty_results_out_of_range_missing_places_and_provider_failure(): void
+    public function test_places_handle_empty_results_and_provider_failures(): void
     {
-        config(['services.google_places.api_key' => 'fake-places-key']);
+        config(['services.photon.base_url' => 'https://photon.example.test']);
         Http::preventStrayRequests();
-        Http::fake([
-            'https://places.googleapis.com/v1/places:autocomplete' => Http::sequence()
-                ->push('{}', 200, ['Content-Type' => 'application/json'])
-                ->pushStatus(429)
-                ->pushFailedConnection(),
-            'https://places.googleapis.com/v1/places/ChIJ_outside?*' => Http::response([
-                'displayName' => ['text' => 'Hospital outside the city'],
-                'formattedAddress' => 'Outside Dubai',
-                'location' => ['latitude' => 25.4, 'longitude' => 55.4],
-            ]),
-            'https://places.googleapis.com/v1/places/ChIJ_missing?*' => Http::response([], 404),
-            'https://places.googleapis.com/v1/places/ChIJ_invalid?*' => Http::response([
-                'displayName' => ['text' => 'Invalid location'],
-                'location' => ['latitude' => 91, 'longitude' => 55.4],
-            ]),
-        ]);
+        Http::fake(['https://photon.example.test/api/*' => Http::sequence()
+            ->push(['features' => []])
+            ->pushStatus(429)
+            ->pushFailedConnection()
+            ->push(['unexpected' => []])]);
         [, $token] = $this->b2bMember();
-        $session = ['destination' => 'dubai', 'session_token' => (string) Str::uuid()];
-        $suggest = '/api/v1/b2b/places/suggest?' . http_build_query($session + ['q' => 'hospital']);
-        $details = '/api/v1/b2b/places/details?' . http_build_query($session) . '&place_id=';
+        $suggest = '/api/v1/b2b/places/suggest?' . http_build_query([
+            'destination' => 'dubai', 'session_token' => (string) Str::uuid(), 'q' => 'hospital',
+        ]);
 
         $this->withToken($token)->getJson($suggest)->assertOk()->assertJsonPath('data', []);
-        $this->getJson($details . 'ChIJ_outside')->assertUnprocessable()->assertJsonPath('code', 'PLACE_OUTSIDE_DESTINATION');
-        $this->getJson($details . 'ChIJ_missing')->assertNotFound()->assertJsonPath('code', 'PLACE_NOT_FOUND');
-        $this->getJson($details . 'ChIJ_invalid')->assertServiceUnavailable()->assertJsonPath('code', 'PLACES_UNAVAILABLE');
+        $this->getJson($suggest)->assertServiceUnavailable()->assertJsonPath('code', 'PLACES_UNAVAILABLE');
         $this->getJson($suggest)->assertServiceUnavailable()->assertJsonPath('code', 'PLACES_UNAVAILABLE');
         $this->getJson($suggest)->assertServiceUnavailable()->assertJsonPath('code', 'PLACES_UNAVAILABLE');
     }
 
-    public function test_place_autocomplete_rate_limit_leaves_details_and_map_available(): void
+    public function test_public_photon_requests_have_a_shared_cooldown_without_affecting_details_or_map(): void
     {
-        config(['services.google_places.api_key' => 'fake-places-key']);
+        config(['services.photon.base_url' => 'https://photon.komoot.io']);
         Http::preventStrayRequests();
-        Http::fake([
-            'https://places.googleapis.com/v1/places:autocomplete' => Http::response([]),
-            'https://places.googleapis.com/v1/places/ChIJ_test?*' => Http::response([
-                'displayName' => ['text' => 'Hospital'],
-                'location' => ['latitude' => 25.205, 'longitude' => 55.271],
-            ]),
-        ]);
+        Http::fake(['https://photon.komoot.io/api/*' => Http::response([
+            'features' => [$this->photonFeature(98642909, 25.2848034, 55.3215493)],
+        ])]);
         $this->fakeSupplier();
         [, $token] = $this->b2bMember();
         $session = ['destination' => 'dubai', 'session_token' => (string) Str::uuid()];
         $suggest = '/api/v1/b2b/places/suggest?' . http_build_query($session + ['q' => 'hospital']);
 
-        $this->withToken($token);
-        for ($request = 0; $request < 30; $request++) {
-            $this->getJson($suggest)->assertOk();
-        }
-        $this->getJson($suggest)->assertTooManyRequests();
-        $this->getJson('/api/v1/b2b/places/details?' . http_build_query($session + ['place_id' => 'ChIJ_test']))
+        $this->withToken($token)->getJson($suggest)->assertOk();
+        $this->getJson($suggest)->assertServiceUnavailable()->assertJsonPath('code', 'PLACES_UNAVAILABLE');
+        $this->getJson('/api/v1/b2b/places/details?' . http_build_query($session + ['place_id' => 'osm-W98642909']))
             ->assertOk();
         $this->postJson('/api/v1/b2b/hotels/map', $this->mapBody())->assertOk();
-        Http::assertSentCount(31);
+        Http::assertSentCount(1);
+        $this->travel(2)->seconds();
+        $this->getJson($suggest)->assertOk();
+        Http::assertSentCount(2);
+    }
+
+    private function photonFeature(int $id, float $latitude, float $longitude): array
+    {
+        return [
+            'geometry' => ['type' => 'Point', 'coordinates' => [$longitude, $latitude]],
+            'properties' => [
+                'osm_type' => 'W', 'osm_id' => $id, 'name' => 'Dubai Hospital',
+                'street' => 'Al Khaleej Street', 'city' => 'Dubai', 'country' => 'United Arab Emirates',
+            ],
+        ];
     }
 
     public function test_area_mode_returns_an_area_reference_and_checks_the_destination(): void
