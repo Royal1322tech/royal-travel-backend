@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\B2B\Hotels;
 
 use App\Http\Controllers\Controller;
-use App\Services\Hotels\GooglePlacesService;
+use App\Services\Hotels\PhotonPlacesService;
 use App\Services\Hotels\RateHawkDestinationService;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
@@ -18,7 +18,7 @@ use UnexpectedValueException;
 final class PlaceSearchController extends Controller
 {
     public function __construct(
-        private readonly GooglePlacesService $places,
+        private readonly PhotonPlacesService $places,
         private readonly RateHawkDestinationService $destinations,
     ) {}
 
@@ -28,8 +28,8 @@ final class PlaceSearchController extends Controller
             'q' => ['required', 'string', 'min:2', 'max:120'],
         ]);
 
-        return $this->forCity($data['destination'], function (array $city) use ($data): JsonResponse {
-            $suggestions = $this->places->suggest($data['q'], $data['language'] ?? 'en', $data['session_token'], $city);
+        return $this->forCity($data['destination'], function (array $city) use ($data, $request): JsonResponse {
+            $suggestions = $this->places->suggest($data['q'], $data['language'] ?? 'en', $data['session_token'], $city, (string) $request->user()->getAuthIdentifier());
 
             return $this->success($suggestions);
         });
@@ -41,12 +41,12 @@ final class PlaceSearchController extends Controller
             'place_id' => ['required', 'string', 'max:512', 'regex:/^[A-Za-z0-9_-]+$/D'],
         ]);
 
-        return $this->forCity($data['destination'], function (array $city) use ($data): JsonResponse {
-            $place = $this->places->details($data['place_id'], $data['language'] ?? 'en', $data['session_token']);
+        return $this->forCity($data['destination'], function (array $city) use ($data, $request): JsonResponse {
+            $place = $this->places->details($data['place_id'], $data['session_token'], $city, (string) $request->user()->getAuthIdentifier());
             if ($place === null) {
                 return $this->failure('PLACE_NOT_FOUND', 'Place not found.', 404);
             }
-            if ($this->distanceKm($city, $place) > $city['radius_km']) {
+            if (!$this->places->insideCity($city, $place['latitude'], $place['longitude'])) {
                 return $this->failure('PLACE_OUTSIDE_DESTINATION', 'Place is outside the selected destination.', 422);
             }
 
@@ -78,17 +78,6 @@ final class PlaceSearchController extends Controller
         } catch (ConnectionException | RequestException | UnexpectedValueException) {
             return $this->failure('PLACES_UNAVAILABLE', 'Place search is temporarily unavailable.', 503);
         }
-    }
-
-    private function distanceKm(array $city, array $place): float
-    {
-        $cityLat = deg2rad($city['latitude']);
-        $placeLat = deg2rad($place['latitude']);
-        $longitudeDifference = deg2rad($place['longitude'] - $city['longitude']);
-        $a = sin(($placeLat - $cityLat) / 2) ** 2
-            + cos($cityLat) * cos($placeLat) * sin($longitudeDifference / 2) ** 2;
-
-        return 2 * 6371.0088 * asin(sqrt(min(1.0, $a)));
     }
 
     private function success(array $data): JsonResponse
