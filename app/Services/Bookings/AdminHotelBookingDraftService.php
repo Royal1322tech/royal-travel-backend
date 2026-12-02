@@ -206,7 +206,7 @@ final class AdminHotelBookingDraftService
             $data['contact_email'], $data['contact_phone']], JSON_THROW_ON_ERROR));
         return DB::transaction(function () use ($actorId, $data, $scope, $keyHash, $requestHash, $companyId,
             $channel, $search, $occupancies, $guests, $currency, $total, $supplierId, $supplierCost, $offerRef, $mode,
-            $environment, $hotelHid, $hotelpageHash, $verifiedAt, $priceChanged) {
+            $environment, $hotelHid, $hotelpageHash, $verifiedAt, $priceChanged, $prebook) {
             DB::table('rt_idempotency_keys')->insertOrIgnore([
                 'id' => (string) Str::uuid(), 'actor_user_id' => $actorId,
                 'scope' => $scope, 'key_hash' => $keyHash, 'request_hash' => $requestHash,
@@ -247,6 +247,7 @@ final class AdminHotelBookingDraftService
                 'status' => 'draft', 'currency' => $currency, 'approved_total' => null,
                 'version' => 1, 'created_at' => $now, 'updated_at' => $now,
             ]);
+            \App\Services\Bookings\RoyalCancellationPolicy::save($bookingId, $prebook['rate']);
             DB::table('rt_hotel_booking_details')->insert([
                 'booking_id' => $bookingId, 'hotel_id' => null,
                 'check_in' => $search['checkin'], 'check_out' => $search['checkout'],

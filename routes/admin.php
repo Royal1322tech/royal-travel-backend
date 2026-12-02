@@ -466,3 +466,11 @@ Route::prefix('admin/group-quotations')
             ->middleware(['admin.permission:group_quotations.manage', 'throttle:20,1'])
             ->name('update');
     });
+
+
+Route::post('admin/bookings/{id}/cancel',[\App\Http\Controllers\Admin\BookingCancellationController::class,'store'])->whereUuid('id')->middleware(['auth','admin.permission:bookings.view','admin.permission:bookings.cancel','throttle:5,1,admin-cancel:'])->name('admin.bookings.cancel');
+
+
+
+
+require __DIR__.'/cancellation_execution.php';
