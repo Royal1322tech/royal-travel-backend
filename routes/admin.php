@@ -479,3 +479,7 @@ Route::post('admin/bookings/{id}/cancel',[\App\Http\Controllers\Admin\BookingCan
 
 
 require __DIR__.'/cancellation_execution.php';
+
+require __DIR__.'/invoice_admin.php';
+
+require __DIR__.'/booking_mutation.php';
