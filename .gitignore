@@ -15,6 +15,7 @@ id_ed25519
 /.phpunit.cache/
 /.phpunit.result.cache
 /storage/logs/*
+/storage/app/private/
 /storage/framework/cache/*
 /storage/framework/sessions/*
 /storage/framework/views/*

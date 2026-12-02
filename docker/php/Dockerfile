@@ -22,6 +22,8 @@ RUN composer install \
 
 COPY . .
 
+COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/royal-uploads.ini
+
 RUN composer dump-autoload --no-dev --optimize --no-scripts \
     && mkdir -p storage/app storage/framework/cache/data \
        storage/framework/sessions storage/framework/views \

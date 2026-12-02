@@ -81,7 +81,7 @@ public function index(Request $request): View
             ->with('success', 'Company created successfully.');
     }
 
-    public function show(Company $company): View
+    public function show(Company $company, \App\Modules\Identity\Services\RegistrationDocuments $documents): View
     {
         $contacts = DB::table('rt_company_contacts')
             ->leftJoin(
@@ -120,8 +120,10 @@ public function index(Request $request): View
         $financeAccount = $finance->snapshot($company->id);
         $financeEntries = $finance->entries($company->id);
 
+        $registrationDocuments = $documents->forCompany($company->id);
+
         return view('admin.companies.show', compact(
-            'financeAccount', 'financeEntries', 'company',
+            'financeAccount', 'financeEntries', 'company', 'registrationDocuments',
             'contacts',
             'members'
         ));
