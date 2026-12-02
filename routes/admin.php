@@ -181,6 +181,11 @@ Route::prefix('admin')
                 ->middleware('admin.permission:companies.view')
                 ->name('companies.show');
 
+            Route::get('/companies/{company}/documents/{document}', \App\Http\Controllers\Admin\CompanyDocumentController::class)
+                ->whereUuid('document')
+                ->middleware('admin.permission:companies.view')
+                ->name('companies.documents.show');
+
             Route::get('/companies/{company}/edit', [
                 AdminCompanyController::class,
                 'edit',
