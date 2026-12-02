@@ -26,10 +26,10 @@ final class B2BLoyaltyService
             if (!$booking || $booking->channel !== 'b2b' || $booking->service_type !== 'hotel' || !$booking->company_id) return 'not_eligible';
             if (DB::table('rt_loyalty_booking_awards')->where('booking_id', $bookingId)->exists()) return 'already_processed';
             if (!in_array($booking->status, ['confirmed', 'completed'], true) || !$booking->confirmed_at || !$booking->approved_total || (float) $booking->approved_total <= 0) return 'not_confirmed';
+            if ($booking->currency !== 'USD') return 'not_eligible';
             $rule = DB::table('rt_loyalty_rules')->where('currency', $booking->currency)
                 ->where('enabled', true)->where('effective_from', '<=', $booking->confirmed_at)
-                ->where(function ($q) use ($booking) { $q->where('company_id', $booking->company_id)->orWhereNull('company_id'); })
-                ->orderByRaw('CASE WHEN company_id IS NULL THEN 1 ELSE 0 END')->first();
+                ->whereNull('company_id')->first();
             if (!$rule) return 'no_active_rule';
             // BCMath avoids floating-point monetary rounding. Floor fractional points.
             $points = (int) bcdiv(bcmul((string) $booking->approved_total, (string) $rule->points_per_100, 6), '100', 0);
@@ -39,25 +39,26 @@ final class B2BLoyaltyService
             DB::table('rt_loyalty_booking_awards')->insert([
                 'booking_id' => $bookingId, 'company_id' => $booking->company_id, 'rule_id' => $rule->id,
                 'currency' => $booking->currency, 'booking_total' => $booking->approved_total,
-                'points' => $points, 'state' => 'pending', 'created_at' => $now, 'updated_at' => $now,
+                'points' => $points, 'state' => 'available', 'created_at' => $now, 'updated_at' => $now,
             ]);
-            $this->entry($booking->company_id, $bookingId, null, 'booking_earn', $points, 'pending', 'earn:'.$bookingId, 'Confirmed hotel booking');
-            return 'earned_pending';
+            $this->entry($booking->company_id, $bookingId, null, 'booking_earn', $points, 'available', 'earn:'.$bookingId, 'Confirmed hotel booking');
+            return 'earned_available';
         }, 3);
     }
 
     public function settle(string $bookingId): string
     {
         return DB::transaction(function () use ($bookingId) {
-            $award = DB::table('rt_loyalty_booking_awards')->where('booking_id', $bookingId)->lockForUpdate()->first();
-            if (!$award || $award->state !== 'pending') return 'nothing_pending';
-            $booking = DB::table('rt_bookings')->where('id', $bookingId)->first();
+            $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->first();
             if (!$booking) return 'missing_booking';
+            $award = DB::table('rt_loyalty_booking_awards')->where('booking_id', $bookingId)->lockForUpdate()->first();
+            if (!$award || !in_array($award->state, ['pending', 'available'], true)) return 'nothing_pending';
             if (in_array($booking->status, ['cancelled', 'canceled', 'refunded'], true)) {
-                $this->entry($award->company_id, $bookingId, null, 'booking_void', -$award->points, 'pending', 'void:'.$bookingId, 'Booking cancelled or refunded');
+                $this->entry($award->company_id, $bookingId, null, 'booking_void', -$award->points, $award->state, 'void:'.$bookingId, 'Booking cancelled or refunded');
                 DB::table('rt_loyalty_booking_awards')->where('booking_id', $bookingId)->update(['state' => 'void', 'updated_at' => now()]);
                 return 'voided';
             }
+            if ($award->state !== 'pending') return 'nothing_pending';
             $stay = DB::table('rt_hotel_booking_details')->where('booking_id', $bookingId)->first();
             if (!$stay || !in_array($booking->status, ['confirmed', 'completed'], true) || $stay->check_out > now()->toDateString()) return 'not_ready';
             $this->entry($award->company_id, $bookingId, null, 'booking_release', -$award->points, 'pending', 'release-pending:'.$bookingId, 'Stay completed');

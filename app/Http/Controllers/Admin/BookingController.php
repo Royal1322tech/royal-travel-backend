@@ -30,6 +30,7 @@ class BookingController extends Controller
             'pageTitle' => 'Bookings',
             'bookings' => $this->bookingService->paginate($filters),
             'filters' => $filters,
+            'canManage' => app(\App\Modules\Identity\Services\PermissionService::class)->adminCan($request->user(), 'bookings.manage'),
         ]);
     }
 
@@ -58,7 +59,7 @@ class BookingController extends Controller
         if ($context['eligible'] && ($context['attempt']->state ?? null) === 'form_ready') {
             try { $preview = $finish->preview($id); } catch (\Throwable $e) { /* Fail closed. */ }
         }
-        return view('admin.bookings.show', $context + ['preview' => $preview]);
+        return view('admin.bookings.show', $context + ['preview' => $preview, 'canManage' => app(\App\Modules\Identity\Services\PermissionService::class)->adminCan(request()->user(), 'bookings.manage')]);
     }
 
     public function prepareSandbox(Request $request, string $id, AdminRateHawkBookingConfirmationService $service)

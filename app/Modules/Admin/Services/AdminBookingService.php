@@ -10,6 +10,9 @@ class AdminBookingService
     public function paginate(array $filters = []): LengthAwarePaginator
     {
         $query = DB::table('rt_bookings');
+        if (($filters['status'] ?? null) !== 'archived') {
+            $query->where('status', '<>', 'archived');
+        }
 
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);

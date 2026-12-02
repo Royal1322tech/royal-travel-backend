@@ -12,6 +12,7 @@
 <div class="bd-page">
     <a href="{{ route('admin.bookings.index') }}" class="bd-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7M5 12h14"/></svg> Back to bookings</a>
     <header class="bd-head"><div><div class="bd-kicker">Booking details</div><h1>{{ $booking->booking_no }}</h1><p class="bd-muted">Booking overview and supplier confirmation</p></div><span class="bd-pill bd-{{ $tone }}">{{ str_replace('_', ' ', $status) }}</span></header>
+    @if($canManage && \App\Http\Controllers\Admin\BookingMutationController::eligible($booking))<div style="margin-bottom:16px"><a class="bd-btn" href="{{ route('admin.bookings.edit',$booking->id) }}">Edit booking</a></div>@endif
     @if(session('notice'))<div class="bd-alert bd-success" role="status">{{ session('notice') }}</div>@endif
     @foreach($errors->all() as $error)<div class="bd-alert bd-danger" role="alert">{{ $error }}</div>@endforeach
     <div class="bd-grid">

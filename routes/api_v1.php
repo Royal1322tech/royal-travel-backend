@@ -379,3 +379,6 @@ Route::prefix('b2b/bookings/{booking}')->middleware(['auth:sanctum','b2b.api.per
  Route::get('/cancellation-status',[$c,'status'])->whereUuid('booking');
  Route::post('/cancel',[$c,'store'])->whereUuid('booking')->middleware('b2b.api.permission:bookings.cancel');
 });
+
+
+require __DIR__.'/invoice_api.php';

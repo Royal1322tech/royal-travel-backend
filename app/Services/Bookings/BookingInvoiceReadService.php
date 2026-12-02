@@ -1,0 +1,24 @@
+<?php
+namespace App\Services\Bookings;
+
+use Illuminate\Support\Facades\DB;
+
+final class BookingInvoiceReadService
+{
+    public function read(object $b): array
+    {
+        abort_unless(in_array($b->status, ['confirmed','completed','cancelled'], true), 404, 'Invoice not available.');
+        $invoice = DB::table('rt_invoices as i')->where('i.company_id',$b->company_id)
+            ->where('i.order_id',$b->order_id)->where('i.invoice_no','INV-'.$b->booking_no)
+            ->where('i.status','issued')->whereNotNull('i.issued_at')->first();
+        abort_unless($invoice,404,'Invoice not issued.');
+        $lines = DB::table('rt_invoice_lines')->where('invoice_id',$invoice->id)->get();
+        abort_unless($lines->isNotEmpty() && $lines->every(fn($l)=>$l->booking_id===$b->id && trim($l->currency)===trim($invoice->currency)),409,'Invoice requires review.');
+        $sum='0'; foreach($lines as $line) $sum=bcadd($sum,(string)$line->amount,6);
+        abort_unless(bccomp($sum,(string)$invoice->total,6)===0,409,'Invoice requires review.');
+        $hotel=DB::table('rt_hotel_booking_details as d')->leftJoin('rt_hotels as h','h.id','=','d.hotel_id')->where('d.booking_id',$b->id)->first(['h.name_en as hotel_name','d.check_in','d.check_out','d.rooms_count']);
+        $customer=DB::table('rt_customers')->where('id',$b->customer_id)->where('company_id',$b->company_id)->first(['first_name','last_name']);
+        $company=DB::table('rt_companies')->where('id',$b->company_id)->value('legal_name');
+        return ['invoice_id'=>$invoice->id,'invoice_no'=>$invoice->invoice_no,'issued_at'=>$invoice->issued_at,'invoice_status'=>$invoice->status,'booking_id'=>$b->id,'booking_no'=>$b->booking_no,'booking_status'=>$b->status,'company_name'=>$company,'customer_name'=>$customer?trim($customer->first_name.' '.$customer->last_name):null,'hotel_name'=>$hotel?->hotel_name,'check_in'=>$hotel?->check_in,'check_out'=>$hotel?->check_out,'rooms_count'=>$hotel?->rooms_count===null?null:(int)$hotel->rooms_count,'nights'=>$hotel?->check_in && $hotel?->check_out?(int)\Carbon\Carbon::parse($hotel->check_in)->diffInDays(\Carbon\Carbon::parse($hotel->check_out)):null,'currency'=>trim($invoice->currency),'total'=>bcadd((string)$invoice->total,'0',2),'items'=>$lines->map(fn($l)=>['description'=>$l->description,'amount'=>bcadd((string)$l->amount,'0',2)])->values()->all(),'cancellation'=>$b->status==='cancelled'?['status'=>'cancelled','customer_refund_amount'=>null,'customer_cancellation_charge'=>null]:null];
+    }
+}

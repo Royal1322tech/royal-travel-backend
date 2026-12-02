@@ -31,6 +31,9 @@ final class LoyaltyController extends Controller
             'points_per_100' => ['required', 'numeric', 'min:0', 'max:100000'],
             'enabled' => ['required', 'boolean'],
         ]);
+        if (strtoupper($data['currency']) === 'USD') {
+            throw \Illuminate\Validation\ValidationException::withMessages(['currency' => 'USD booking rewards are fixed at 5 points per 100 USD.']);
+        }
         $company = $data['company_id'] ?? null;
         DB::transaction(function () use ($data, $company, $request) {
             // Lock the global scope row (or company row) so concurrent saves cannot create duplicates.
