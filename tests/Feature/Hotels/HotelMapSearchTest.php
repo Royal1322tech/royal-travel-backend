@@ -658,7 +658,8 @@ final class HotelMapSearchTest extends TestCase
             ->assertOk();
         $this->postJson('/api/v1/b2b/hotels/map', $this->mapBody())->assertOk();
         Http::assertSentCount(1);
-        $this->travel(2)->seconds();
+        // Wait for the actual cache cooldown to expire.
+        usleep(2100000);
         $this->getJson($suggest)->assertOk();
         Http::assertSentCount(2);
     }
