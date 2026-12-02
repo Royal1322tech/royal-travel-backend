@@ -9,4 +9,15 @@
 <section class="ar-panel"><h2>Existing support requests</h2>@forelse($tickets as $t)<p><a href="{{ route('admin.support.show',$t->id) }}">{{ $t->ticket_no }}</a> · {{ $t->category }} · {{ $t->subject }} · {{ $t->status }} · {{ $t->updated_at }}</p>@empty<p>No support tickets.</p>@endforelse</section>
 <section class="ar-panel"><h2>Recorded reconciliation cases</h2>@forelse($cases as $c)<p>{{ $c->case_type }} · {{ $c->status }} · {{ $c->created_at }}</p>@empty<p>No recorded cases. This does not establish a successful reconciliation.</p>@endforelse</section>
 @if($finance)<section class="ar-panel"><h2>Financial snapshot</h2>@if($price)<dl>@foreach(['currency','supplier_cost','admin_markup','company_markup','discount_amount','fee_amount','tax_amount','customer_total','approved_at'] as $key)<dt>{{ ucfirst(str_replace('_',' ',$key)) }}</dt><dd>{{ $price->$key??'Not recorded' }}</dd>@endforeach</dl>@else<p>No price snapshot.</p>@endif @foreach($fx as $f)<p>{{ $f->base_currency }}/{{ $f->quote_currency }}: {{ $f->commercial_rate }} ({{ $f->observed_at }})</p>@endforeach<h3>Recorded refunds</h3>@forelse($refunds as $r)<p>{{ $r->amount }} {{ $r->currency }} · {{ $r->status }} · {{ $r->completed_at??'Not completed' }}</p>@empty<p>No refund records.</p>@endforelse</section>@endif
-</div>@endsection
+<section class="ar-panel"><h2>Cancellation requests</h2>
+@php
+    $cancellationPolicy = \App\Services\Bookings\RoyalCancellationPolicy::forBooking($booking->id);
+    $cancellationRequests = \Illuminate\Support\Facades\DB::table('rt_cancellation_requests')->where('booking_id', $booking->id)->latest('created_at')->get();
+@endphp
+<p>{{ $cancellationPolicy['message'] }}</p>
+<p>Royal deadline (UTC): {{ $cancellationPolicy['free_cancellation_until'] ?? 'Unavailable' }}</p>
+@forelse($cancellationRequests as $cr)
+<p>{{ $cr->status }} · {{ $cr->source ?? 'Unknown' }} · {{ $cr->created_at }}</p>
+@empty<p>No cancellation requests recorded.</p>@endforelse
+</section></div>
+@endsection

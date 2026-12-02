@@ -14,3 +14,7 @@ Schedule::command('loyalty:sync')->hourly()->withoutOverlapping();
 Schedule::command('bookings:reconcile-b2b-hotels')
     ->everyMinute()
     ->withoutOverlapping(15);
+
+Schedule::command('royal:reconcile-cancellations --limit=20')
+    ->everyMinute()
+    ->withoutOverlapping(30);

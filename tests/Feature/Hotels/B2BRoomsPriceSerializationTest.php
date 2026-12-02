@@ -105,8 +105,12 @@ final class B2BRoomsPriceSerializationTest extends TestCase
         $response->assertJsonPath('rooms.1.price.price_on_request', true);
         $response->assertJsonPath('rooms.1.price.selling_price', null);
 
+        $response->assertJsonPath('rooms.0.cancellation_policy.verified', false);
+        $response->assertJsonPath('rooms.0.cancellation_policy.type', 'unavailable');
+        $response->assertJsonPath('rooms.0.cancellation_policy.is_refundable', null);
+
         $body = $response->getContent();
-        foreach (['100.00', 'book_hash', 'h-verified-rate', 'supplier_amount', 'commission_info', 'policy', 'reason'] as $secret) {
+        foreach (['100.00', 'book_hash', 'h-verified-rate', 'supplier_amount', 'commission_info', '"policy"', 'supplier_policy', 'supplier_deadline', 'reason'] as $secret) {
             $this->assertStringNotContainsString($secret, $body, "Rooms reply must not expose {$secret}.");
         }
 
