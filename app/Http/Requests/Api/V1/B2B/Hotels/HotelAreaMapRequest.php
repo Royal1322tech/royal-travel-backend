@@ -9,7 +9,7 @@ use App\Services\Hotels\RateHawkDestinationService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-/** POST /api/v1/b2b/hotels/map: the same stay rules as the hotel search, plus a curated area or a destination city. */
+/** POST /api/v1/b2b/hotels/map: the same stay rules as the hotel search, from a selected point, curated area, or destination city. */
 final class HotelAreaMapRequest extends FormRequest
 {
     public function authorize(): bool
@@ -31,14 +31,21 @@ final class HotelAreaMapRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Either a curated area, or the searched destination (city mode: city centre and radius).
-            'destination' => ['required_without:area', 'nullable', 'string', 'max:40', 'regex:' . RateHawkDestinationService::TOKEN_PATTERN],
-            'area' => ['required_without:destination', 'nullable', 'string', 'max:60', 'regex:' . HotelAreaService::SLUG_PATTERN,
+            // Require an area or destination when there is no selected point.
+            'destination' => ['required_without_all:area,latitude,longitude,radius', 'nullable', 'string', 'max:40', 'regex:' . RateHawkDestinationService::TOKEN_PATTERN],
+            'area' => ['required_without_all:destination,latitude,longitude,radius', 'nullable', 'string', 'max:60', 'regex:' . HotelAreaService::SLUG_PATTERN,
                 function (string $attribute, mixed $value, \Closure $fail): void {
                     if (is_string($value) && app(HotelAreaService::class)->find($value) === null) {
                         $fail('The selected area is not supported.');
                     }
                 }],
+            'latitude' => ['required_with:longitude,radius', 'numeric', 'between:-90,90'],
+            'longitude' => ['required_with:latitude,radius', 'numeric', 'between:-180,180'],
+            'radius' => [
+                'required_with:latitude,longitude',
+                'integer',
+                'between:' . (int) (HotelAreaService::MIN_RADIUS_KM * 1000) . ',' . (int) (HotelAreaService::MAX_RADIUS_KM * 1000),
+            ],
             'checkin' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'checkout' => ['required', 'date_format:Y-m-d', 'after:checkin'],
             'residency' => ['required', 'string', 'size:2', 'regex:/^[a-z]{2}$/'],
