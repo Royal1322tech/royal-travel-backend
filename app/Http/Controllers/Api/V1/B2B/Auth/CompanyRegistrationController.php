@@ -32,7 +32,7 @@ class CompanyRegistrationController extends Controller
 
         $multipart = str_starts_with(strtolower((string) $request->header('Content-Type')), 'multipart/form-data');
         $attachmentRules = RegistrationDocuments::rules(
-            $multipart || $request->allFiles() !== [],
+            $multipart || $request->boolean('registration_documents_required') || $request->allFiles() !== [],
             $request->input('business_type') === 'travel_agency',
         );
         $data = $request->validate([
@@ -192,6 +192,7 @@ class CompanyRegistrationController extends Controller
             'message' => 'Registration submitted successfully. Awaiting admin approval.',
             'company_id' => $company->id,
             'status' => 'pending_admin_approval',
+            'documents_saved' => count($paths),
         ], 201);
     }
 }

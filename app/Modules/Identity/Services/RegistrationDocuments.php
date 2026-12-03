@@ -47,6 +47,21 @@ final class RegistrationDocuments
         ];
     }
 
+    public function missingFields(string $companyId, bool $agency): array
+    {
+        $availableTypes = $this->query($companyId)->get()
+            ->filter(fn ($file) => $this->available($file, $companyId))
+            ->pluck('document_type')->all();
+        $missing = [];
+        foreach (self::FIELDS as $field => $type) {
+            if (($agency || $type !== 'tourism_license') && !in_array($type, $availableTypes, true)) {
+                $missing[$field] = self::TYPES[$type];
+            }
+        }
+
+        return $missing;
+    }
+
     /** Called inside the registration transaction. Keep attempted paths for rollback. */
     public function store(string $companyId, int $userId, array $data, array &$paths): void
     {

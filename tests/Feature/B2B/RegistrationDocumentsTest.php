@@ -40,7 +40,7 @@ final class RegistrationDocumentsTest extends TestCase
     public function test_registration_documents_are_private_and_admin_can_view_and_download(string $business): void
     {
         $body = $this->registration($business);
-        $id = $this->submit($body)->assertCreated()->assertJsonPath('status', 'pending_admin_approval')->json('company_id');
+        $id = $this->submit($body)->assertCreated()->assertJsonPath('status', 'pending_admin_approval')->assertJsonPath('documents_saved', $business === 'travel_agency' ? 5 : 4)->json('company_id');
         $this->assertTrue(Str::isUuid($id));
         $owner = User::where('email', strtolower($body['contact_email']))->firstOrFail();
         Notification::assertNothingSent();
@@ -155,6 +155,37 @@ final class RegistrationDocumentsTest extends TestCase
         $this->submit($body)->assertUnprocessable()->assertJsonValidationErrors(['contact_id_document', 'tourism_license']);
         $this->assertDatabaseMissing('rt_companies', ['registration_no' => $body['registration_no']]);
         $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_admin_can_upload_missing_documents_without_replacing_available_legacy_files(): void
+    {
+        $company = $this->legacyCompany();
+        $available = $this->legacyDocument($company, 'commercial_registration', 'legacy-registration.pdf', true);
+        $url = route('admin.companies.documents.store', $company);
+        $files = ['contact_id_document' => UploadedFile::fake()->createWithContent('recovered-id.pdf', self::PDF)];
+
+        $this->actingAsAdmin(false);
+        $this->post($url, $files)->assertForbidden();
+        $this->actingAsAdmin();
+        $this->get(route('admin.companies.edit', $company))->assertOk()
+            ->assertSee('name="contact_id_document"', false)
+            ->assertDontSee('name="commercial_registration"', false);
+        $this->post($url, $files)->assertRedirect(route('admin.companies.show', $company));
+        $this->post($url, $files)->assertSessionHasErrors('contact_id_document');
+
+        $this->assertSame(2, DB::table('rt_company_documents')->where('company_id', $company)->count());
+        $this->get(route('admin.companies.documents.show', [$company, $available]))->assertOk();
+        $this->get(route('admin.companies.show', $company))->assertOk()
+            ->assertSee('legacy-registration.pdf')->assertSee('recovered-id.pdf');
+    }
+
+    public function test_attachment_client_cannot_silently_register_without_files(): void
+    {
+        $body = array_filter($this->registration('travel_agency'), fn ($value) => !$value instanceof UploadedFile);
+        $this->postJson('/api/v1/b2b/auth/register', $body + ['registration_documents_required' => true])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['company_logo', 'contact_id_document', 'commercial_registration', 'tourism_license', 'tax_certificate']);
+        $this->assertDatabaseMissing('rt_companies', ['registration_no' => $body['registration_no']]);
     }
 
     private function registration(string $business = 'corporate'): array
