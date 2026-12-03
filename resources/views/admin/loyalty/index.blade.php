@@ -26,12 +26,12 @@
  @endforeach
  </div>
  <div class="rl-grid rl-forms">
- <section class="rl-card"><div class="rl-section-head"><span class="rl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">{!! $icons['rule'] !!}</svg></span><div><h2>Reward Rule</h2><p>Configure booking rewards per currency.</p></div></div>
+ <section class="rl-card"><div class="rl-section-head"><span class="rl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">{!! $icons['rule'] !!}</svg></span><div><h2>Reward Rule</h2><p>USD hotel rewards: 5 points per 100 USD, credited on confirmation.</p></div></div>
  <form method="POST" action="{{ route('admin.loyalty.rules.save') }}">@csrf
- <div class="rl-form-body"><p>Points per 100 units of booking total. Saving starts a new effective period.</p>
+ <div class="rl-form-body"><p>USD rewards are fixed at 5%. Other saved rules are retained but new non-USD awards are not enabled.</p>
  <label for="rl-rule-company">Company</label><select id="rl-rule-company" name="company_id"><option value="">All companies</option>@foreach($companies as $company)<option value="{{ $company->id }}">{{ $company->display_name ?: $company->legal_name }}</option>@endforeach</select>
  <label for="rl-currency">Currency</label><input id="rl-currency" name="currency" value="USD" required maxlength="3">
- <label for="rl-rate">Points per 100</label><input id="rl-rate" type="number" step="0.0001" min="0" max="100000" name="points_per_100" required value="1">
+ <label for="rl-rate">Points per 100</label><input id="rl-rate" type="number" step="0.0001" min="0" max="100000" name="points_per_100" required value="5">
  <label for="rl-enabled">Enabled</label><select id="rl-enabled" name="enabled"><option value="0">No (safe default)</option><option value="1">Yes</option></select></div>
  <button class="rl-btn" type="submit">Save rule</button></form></section>
  <section class="rl-card"><div class="rl-section-head"><span class="rl-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">{!! $icons['adjust'] !!}</svg></span><div><h2>Manual Adjustment</h2><p>Add or deduct company reward points.</p></div></div>

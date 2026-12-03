@@ -201,6 +201,7 @@ final class RateHawkBookingOrchestrator
                 $booking->confirmed_at = now();
                 $booking->save();
                 $this->wallet->capture($bookingId);
+                app(\App\Services\Loyalty\B2BLoyaltyService::class)->earn($bookingId);
                 $locked->state = 'confirmed';
                 $locked->finished_at = now();
                 $locked->save();
