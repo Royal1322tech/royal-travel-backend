@@ -1,6 +1,7 @@
 <?php
 namespace App\Services\Bookings;
 
+use App\Services\Hotels\RateHawkHotelContentService;
 use Illuminate\Support\Facades\DB;
 
 final class BookingInvoiceReadService
@@ -17,8 +18,29 @@ final class BookingInvoiceReadService
         $sum='0'; foreach($lines as $line) $sum=bcadd($sum,(string)$line->amount,6);
         abort_unless(bccomp($sum,(string)$invoice->total,6)===0,409,'Invoice requires review.');
         $hotel=DB::table('rt_hotel_booking_details as d')->leftJoin('rt_hotels as h','h.id','=','d.hotel_id')->where('d.booking_id',$b->id)->first(['h.name_en as hotel_name','d.check_in','d.check_out','d.rooms_count']);
+        $hotelName = $hotel?->hotel_name;
+        if ($hotelName === null) {
+            $hid = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $b->id)->value('hid');
+            if ($hid !== null) {
+                $hotelName = DB::table('rt_supplier_hotels as mapping')
+                    ->join('rt_hotels as hotel', 'hotel.id', '=', 'mapping.hotel_id')
+                    ->where('mapping.supplier_id', $b->supplier_id)
+                    ->where('mapping.external_hotel_id', (string) $hid)
+                    ->value('hotel.name_en');
+                $hotelName ??= app(RateHawkHotelContentService::class)->cached($hid, 'en')['name'] ?? null;
+            }
+        }
+
+        $guests = DB::table('rt_booking_guests')->where('booking_id', $b->id)
+            ->orderBy('room_index')->orderByDesc('is_lead')->orderBy('first_name')->orderBy('last_name')
+            ->get(['first_name', 'last_name', 'guest_type', 'room_index'])
+            ->map(fn ($guest) => [
+                'name' => trim($guest->first_name . ' ' . $guest->last_name),
+                'type' => $guest->guest_type,
+                'room' => $guest->room_index === null ? null : (int) $guest->room_index + 1,
+            ])->all();
         $customer=DB::table('rt_customers')->where('id',$b->customer_id)->where('company_id',$b->company_id)->first(['first_name','last_name']);
         $company=DB::table('rt_companies')->where('id',$b->company_id)->value('legal_name');
-        return ['invoice_id'=>$invoice->id,'invoice_no'=>$invoice->invoice_no,'issued_at'=>$invoice->issued_at,'invoice_status'=>$invoice->status,'booking_id'=>$b->id,'booking_no'=>$b->booking_no,'booking_status'=>$b->status,'company_name'=>$company,'customer_name'=>$customer?trim($customer->first_name.' '.$customer->last_name):null,'hotel_name'=>$hotel?->hotel_name,'check_in'=>$hotel?->check_in,'check_out'=>$hotel?->check_out,'rooms_count'=>$hotel?->rooms_count===null?null:(int)$hotel->rooms_count,'nights'=>$hotel?->check_in && $hotel?->check_out?(int)\Carbon\Carbon::parse($hotel->check_in)->diffInDays(\Carbon\Carbon::parse($hotel->check_out)):null,'currency'=>trim($invoice->currency),'total'=>bcadd((string)$invoice->total,'0',2),'items'=>$lines->map(fn($l)=>['description'=>$l->description,'amount'=>bcadd((string)$l->amount,'0',2)])->values()->all(),'cancellation'=>$b->status==='cancelled'?['status'=>'cancelled','customer_refund_amount'=>null,'customer_cancellation_charge'=>null]:null];
+        return ['invoice_id'=>$invoice->id,'invoice_no'=>$invoice->invoice_no,'issued_at'=>$invoice->issued_at,'invoice_status'=>$invoice->status,'booking_id'=>$b->id,'booking_no'=>$b->booking_no,'booking_status'=>$b->status,'company_name'=>$company,'customer_name'=>$customer?trim($customer->first_name.' '.$customer->last_name):null,'hotel_name'=>$hotelName,'guests'=>$guests,'check_in'=>$hotel?->check_in,'check_out'=>$hotel?->check_out,'rooms_count'=>$hotel?->rooms_count===null?null:(int)$hotel->rooms_count,'nights'=>$hotel?->check_in && $hotel?->check_out?(int)\Carbon\Carbon::parse($hotel->check_in)->diffInDays(\Carbon\Carbon::parse($hotel->check_out)):null,'currency'=>trim($invoice->currency),'total'=>bcadd((string)$invoice->total,'0',2),'items'=>$lines->map(fn($l)=>['description'=>$l->description,'amount'=>bcadd((string)$l->amount,'0',2)])->values()->all(),'cancellation'=>$b->status==='cancelled'?['status'=>'cancelled','customer_refund_amount'=>null,'customer_cancellation_charge'=>null]:null];
     }
 }

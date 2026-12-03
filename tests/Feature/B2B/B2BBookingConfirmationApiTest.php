@@ -8,6 +8,10 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\View;
+use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\Support\B2BBookingApiFixtures;
@@ -185,6 +189,119 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertDeferredConstraintsHold();
     }
 
+    public function test_customer_mail_attaches_the_existing_invoice_and_does_not_send_twice(): void
+    {
+        $companyId = $this->company(50000);
+        [$user, $token] = $this->member($companyId);
+        $bookingId = $this->createDraft($user, $token, $companyId);
+        Cache::put('ratehawk:hotel-content:sandbox:en:123456', ['name' => 'Invoice Test Hotel'], 60);
+        $rendered = [];
+        View::composer('invoices.booking', function ($view) use (&$rendered): void {
+            $rendered[] = $view->getData()['invoice'];
+        });
+        $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [self::FINISH_OK], 'status' => [self::OK_STATUS]]);
+
+        $this->assertCount(0, $this->customerMessages());
+        $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('status', 'confirmed');
+        $api = $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/invoice")->assertOk();
+        $data = $api->json('data');
+        $this->assertSame(self::SELLING, $data['total']);
+        $this->assertSame('USD', $data['currency']);
+        $this->assertSame('Invoice Test Hotel', $data['hotel_name']);
+        $this->assertSame('Mona Hassan', $data['customer_name']);
+        $this->assertSame('Jane Doe', $data['guests'][0]['name']);
+        $this->assertSame(1, $data['guests'][0]['room']);
+        $this->assertSame([$data], $rendered);
+        $this->assertNoInternalData($api->getContent());
+
+        $messages = $this->customerMessages();
+        $this->assertCount(1, $messages);
+        $message = $messages->first()->getOriginalMessage();
+        $this->assertSame('agent@example.com', $message->getTo()[0]->getAddress());
+        $this->assertStringContainsString('USD 55.00', $message->getHtmlBody());
+        $this->assertStringNotContainsString('46.20', $message->getHtmlBody());
+        $this->assertCount(1, $message->getAttachments());
+        $attachment = $message->getAttachments()[0];
+        $this->assertSame('Invoice-' . $data['invoice_no'] . '.pdf', $attachment->getFilename());
+        $this->assertSame('application/pdf', $attachment->getMediaType() . '/' . $attachment->getMediaSubtype());
+        $this->assertStringStartsWith('%PDF-', $attachment->getBody());
+        $this->assertStringContainsString('%%EOF', $attachment->getBody());
+        $this->assertMatchesRegularExpression('~/MediaBox\s*\[0(?:\.\d+)? 0(?:\.\d+)? 595\.\d+ 841\.\d+\]~', $attachment->getBody());
+        $download = $this->withToken($token)->get("/api/v1/b2b/bookings/{$bookingId}/invoice/download")
+            ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $download->getContent());
+        $this->assertSame([$data, $data], $rendered);
+
+        $this->forbidSupplier();
+        $this->confirm($token, $bookingId)->assertOk();
+        app(\App\Services\Bookings\B2BConfirmationInvoice::class)->deliver($bookingId);
+        $this->assertCount(1, $this->customerMessages());
+        $this->assertSame(1, DB::table('rt_invoices')->where('invoice_no', $data['invoice_no'])->count());
+    }
+
+    public function test_invoice_retry_never_replays_booking_or_an_ambiguous_email(): void
+    {
+        $companyId = $this->company(50000);
+        [$user, $token] = $this->member($companyId);
+        $bookingId = $this->createDraft($user, $token, $companyId);
+        $failPdf = true;
+        View::composer('invoices.booking', function () use (&$failPdf): void {
+            if ($failPdf) {
+                throw new RuntimeException('Simulated renderer failure before sending.');
+            }
+        });
+        $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [self::FINISH_OK], 'status' => [self::OK_STATUS]]);
+        $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('status', 'confirmed');
+
+        $delivery = DB::table('rt_b2b_invoice_mail_deliveries')->where('booking_id', $bookingId);
+        $invoiceId = $delivery->value('invoice_id');
+        $this->assertSame('pending', $delivery->value('state'));
+        $this->assertCount(0, $this->customerMessages());
+
+        $failPdf = false;
+        Event::listen(MessageSent::class, function (MessageSent $event): void {
+            if (str_starts_with($event->message->getSubject(), 'Royal Travel booking confirmed')) {
+                throw new RuntimeException('Simulated failure after transport accepted message.');
+            }
+        });
+        $this->forbidSupplier();
+        $this->travel(6)->minutes();
+        $this->artisan('bookings:deliver-pending-invoices')->assertSuccessful();
+        $this->assertSame('review', $delivery->value('state'));
+        $this->assertCount(1, $this->customerMessages());
+        $this->artisan('bookings:deliver-pending-invoices')->assertSuccessful();
+        $this->artisan('bookings:deliver-pending-invoices', ['--retry-reviewed' => $bookingId])->assertFailed();
+        $this->assertCount(1, $this->customerMessages());
+        $this->assertSame($invoiceId, $delivery->value('invoice_id'));
+        $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:{$bookingId}:wallet:capture")->count());
+        $this->assertSame('confirmed', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
+    }
+
+    public function test_unconfirmed_booking_states_cannot_issue_or_send_an_invoice(): void
+    {
+        $companyId = $this->company(50000);
+        [$user, $token] = $this->member($companyId);
+        $bookingId = $this->createDraft($user, $token, $companyId);
+        $booking = \App\Modules\Bookings\Models\Booking::findOrFail($bookingId);
+        $invoices = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
+        foreach (['draft', 'pending_supplier', 'failed'] as $status) {
+            $booking->status = $status;
+            $booking->save();
+            $invoices->record($booking);
+            $invoices->deliver($bookingId);
+        }
+        $this->assertDatabaseMissing('rt_invoices', ['order_id' => $booking->order_id]);
+        $this->assertDatabaseMissing('rt_b2b_invoice_mail_deliveries', ['booking_id' => $bookingId]);
+        $this->assertCount(0, $this->customerMessages());
+    }
+
+    private function customerMessages()
+    {
+        return Mail::mailer()->getSymfonyTransport()->messages()
+            ->filter(fn ($sent) => str_starts_with($sent->getOriginalMessage()->getSubject(), 'Royal Travel booking confirmed'))
+            ->values();
+    }
+
     public function test_processing_is_not_reported_confirmed_and_later_reconciles_once(): void
     {
         $companyId = $this->company(50000);
@@ -201,10 +318,16 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/status")->assertOk()
             ->assertExactJson(['booking_id' => $bookingId, 'status' => 'draft', 'confirmation_state' => 'processing', 'confirmed_at' => null]);
 
-        // A repeated confirm only reconciles: status lookup, never a second finish.
+        // Scheduled reconciliation checks status without replaying supplier finish.
+        $this->assertCount(0, $this->customerMessages());
         $supplier = $this->fakeSupplier(['status' => [self::OK_STATUS]]);
-        $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('status', 'confirmed');
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->assertSame('confirmed', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
         $this->assertSame(['status'], array_column($supplier->calls, 0));
+        $this->assertCount(1, $this->customerMessages());
+        $this->assertCount(1, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->assertCount(1, $this->customerMessages());
         $this->assertSame(50000 - 4620, (int) $this->wallet($companyId)->wallet_cents);
         $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:{$bookingId}:wallet:capture")->count());
     }

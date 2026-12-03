@@ -10,8 +10,18 @@ use Illuminate\Support\Facades\Mail;
 
 final class B2BConfirmationInvoice
 {
+    public function __construct(
+        private readonly BookingInvoiceReadService $invoices,
+        private readonly BookingInvoicePdfService $pdf,
+    ) {}
+
     public function record(Booking $booking): void
     {
+        if ($booking->status !== 'confirmed' || DB::table('rt_b2b_invoice_mail_deliveries')
+            ->where('booking_id', $booking->id)->exists()) {
+            return;
+        }
+
         $price = DB::table('rt_booking_price_snapshots')
             ->where('booking_id', $booking->id)
             ->orderByDesc('version')
@@ -60,30 +70,37 @@ final class B2BConfirmationInvoice
 
     public function deliver(string $bookingId): void
     {
+        $transportStarted = false;
         try {
             $claimed = DB::table('rt_b2b_invoice_mail_deliveries')
                 ->where('booking_id', $bookingId)
                 ->where('state', 'pending')
+                ->whereExists(fn ($q) => $q->selectRaw('1')->from('rt_bookings as b')
+                    ->whereColumn('b.id', 'rt_b2b_invoice_mail_deliveries.booking_id')
+                    ->where('b.status', 'confirmed'))
                 ->update(['state' => 'sending', 'updated_at' => now()]);
 
             if ($claimed !== 1) {
                 return;
             }
 
-            $delivery = DB::table('rt_b2b_invoice_mail_deliveries as d')
-                ->join('rt_invoices as i', 'i.id', '=', 'd.invoice_id')
-                ->join('rt_bookings as b', 'b.id', '=', 'd.booking_id')
-                ->where('d.booking_id', $bookingId)
-                ->select(
-                    'd.recipient_encrypted', 'i.invoice_no', 'i.total',
-                    'i.currency', 'i.issued_at', 'b.booking_no'
-                )->first();
+            $delivery = DB::table('rt_b2b_invoice_mail_deliveries')->where('booking_id', $bookingId)->first();
+            $confirmed = Booking::query()->whereKey($bookingId)->where('status', 'confirmed')->first();
+            if ($confirmed === null) {
+                throw new \RuntimeException('Booking is no longer confirmed.');
+            }
 
+            $data = $this->invoices->read($confirmed);
+            if ($data['invoice_id'] !== $delivery->invoice_id) {
+                throw new \RuntimeException('Invoice delivery does not match the issued invoice.');
+            }
+            $pdf = $this->pdf->render($data);
+            $filename = 'Invoice-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $data['invoice_no']) . '.pdf';
             $recipient = Crypt::decryptString($delivery->recipient_encrypted);
-            $amount = e(trim($delivery->currency) . ' ' . bcadd((string) $delivery->total, '0', 2));
-            $invoice = e($delivery->invoice_no);
-            $booking = e($delivery->booking_no);
-            $date = e(\Illuminate\Support\Carbon::parse($delivery->issued_at)->toDateString());
+            $amount = e($data['currency'] . ' ' . $data['total']);
+            $invoice = e($data['invoice_no']);
+            $booking = e($data['booking_no']);
+            $date = e(\Illuminate\Support\Carbon::parse($data['issued_at'])->toDateString());
             $body = <<<HTML
             <h1>Royal Travel · Booking confirmed</h1>
             <p>Your hotel booking <strong>{$booking}</strong> is confirmed.</p>
@@ -96,9 +113,11 @@ final class B2BConfirmationInvoice
             </table>
             HTML;
 
-            $sent = Mail::html($body, function ($message) use ($recipient, $delivery) {
+            $sent = Mail::html($body, function ($message) use ($recipient, $data, $pdf, $filename, &$transportStarted) {
                 $message->to($recipient)
-                    ->subject('Royal Travel booking confirmed - ' . $delivery->booking_no);
+                    ->subject('Royal Travel booking confirmed - ' . $data['booking_no'])
+                    ->attachData($pdf, $filename, ['mime' => 'application/pdf']);
+                $transportStarted = true;
             });
 
             if ($sent === null) {
@@ -119,7 +138,8 @@ final class B2BConfirmationInvoice
                     DB::table('rt_b2b_invoice_mail_deliveries')
                         ->where('booking_id', $bookingId)
                         ->where('state', 'sending')
-                        ->update(['state' => 'review', 'updated_at' => now()]);
+                        // A provider may have accepted the message even if SMTP fails locally.
+                        ->update(['state' => $transportStarted ? 'review' : 'pending', 'updated_at' => now()]);
                 } catch (\Throwable $stateError) {
                     Log::warning('B2B invoice delivery state could not be updated.', [
                         'booking_id' => $bookingId,

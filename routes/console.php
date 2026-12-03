@@ -18,3 +18,47 @@ Schedule::command('bookings:reconcile-b2b-hotels')
 Schedule::command('royal:reconcile-cancellations --limit=20')
     ->everyMinute()
     ->withoutOverlapping(30);
+
+Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verified-not-delivered}', function (\App\Services\Bookings\B2BConfirmationInvoice $invoices) {
+    $reviewed = $this->option('retry-reviewed');
+    if ($reviewed !== null) {
+        if (!\Illuminate\Support\Str::isUuid($reviewed) || !$this->option('verified-not-delivered')) {
+            $this->error('Provide a booking UUID and verify non-delivery with the mail provider before retrying.');
+
+            return 1;
+        }
+
+        $reset = \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries')
+            ->where('booking_id', $reviewed)
+            ->where('state', 'review')
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('rt_bookings as b')
+                ->whereColumn('b.id', 'rt_b2b_invoice_mail_deliveries.booking_id')
+                ->where('b.status', 'confirmed'))
+            ->update(['state' => 'pending', 'updated_at' => now()]);
+        if ($reset !== 1) {
+            $this->error('No reviewed delivery for a confirmed booking was found.');
+
+            return 1;
+        }
+
+        $invoices->deliver($reviewed);
+
+        return \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries')
+            ->where('booking_id', $reviewed)->value('state') === 'sent' ? 0 : 1;
+    }
+
+    $bookingIds = \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries as d')
+        ->join('rt_bookings as b', 'b.id', '=', 'd.booking_id')
+        ->where('d.state', 'pending')
+        ->where('b.status', 'confirmed')
+        ->where('d.updated_at', '<=', now()->subMinutes(5))
+        ->orderBy('d.updated_at')
+        ->limit(20)
+        ->pluck('d.booking_id');
+
+    foreach ($bookingIds as $bookingId) {
+        $invoices->deliver($bookingId);
+    }
+})->purpose('Retry confirmed booking invoices that have not reached the mail transport');
+
+Schedule::command('bookings:deliver-pending-invoices')->everyMinute()->withoutOverlapping(15);
