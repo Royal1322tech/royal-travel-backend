@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreCompanyRequest;
 use App\Modules\Identity\Models\Company;
 use App\Modules\Identity\Services\AdminCompanyCreationService;
+use App\Modules\Identity\Services\RegistrationDocuments;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 
 
@@ -129,9 +132,43 @@ public function index(Request $request): View
         ));
     }
 
-    public function edit(Company $company): View
+    public function edit(Company $company, RegistrationDocuments $documents): View
     {
-        return view('admin.companies.edit', compact('company'));
+        $missingDocuments = $documents->missingFields($company->id, $company->business_type === 'travel_agency');
+
+        return view('admin.companies.edit', compact('company', 'missingDocuments'));
+    }
+
+    public function uploadDocuments(Request $request, Company $company, RegistrationDocuments $documents): RedirectResponse
+    {
+        $paths = [];
+        try {
+            DB::transaction(function () use ($request, $company, $documents, &$paths): void {
+                $locked = Company::query()->lockForUpdate()->findOrFail($company->id);
+                $agency = $locked->business_type === 'travel_agency';
+                $files = array_filter($request->validate(RegistrationDocuments::rules(false, $agency)));
+                if ($files === []) {
+                    throw ValidationException::withMessages(['documents' => 'Select at least one document.']);
+                }
+                $missing = $documents->missingFields($locked->id, $agency);
+                foreach (array_diff_key($files, $missing) as $field => $file) {
+                    throw ValidationException::withMessages([$field => 'An available file is already on record.']);
+                }
+
+                $documents->store($locked->id, $request->user()->getAuthIdentifier(), $files, $paths);
+            });
+        } catch (Throwable $exception) {
+            $documents->discard($paths);
+            if ($exception instanceof ValidationException) {
+                throw $exception;
+            }
+
+            logger()->warning('Admin registration documents could not be saved.');
+            abort(503, 'Documents could not be saved. Please try again.');
+        }
+
+        return redirect()->route('admin.companies.show', $company->id)
+            ->with('success', 'Registration documents uploaded.');
     }
 
     public function update(

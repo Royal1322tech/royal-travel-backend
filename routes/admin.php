@@ -193,6 +193,10 @@ Route::prefix('admin')
                 ->middleware('admin.permission:companies.manage')
                 ->name('companies.edit');
 
+            Route::post('/companies/{company}/documents', [AdminCompanyController::class, 'uploadDocuments'])
+                ->middleware('admin.permission:companies.manage')
+                ->name('companies.documents.store');
+
             Route::put('/companies/{company}', [
                 AdminCompanyController::class,
                 'update',

@@ -116,6 +116,26 @@
             </div>
         </form>
     </div>
+    @if($missingDocuments)
+        <section class="card" style="margin-top:20px">
+            <h2>Registration Documents</h2>
+            <p class="muted">Upload missing or unavailable documents. Existing files are kept.</p>
+            <form method="POST" action="{{ route('admin.companies.documents.store', $company->id) }}" enctype="multipart/form-data">
+                @csrf
+                <div class="grid">
+                    @foreach($missingDocuments as $field => $label)
+                        <div>
+                            <label for="{{ $field }}">{{ $label }}</label>
+                            <input type="file" id="{{ $field }}" name="{{ $field }}"
+                                accept="{{ $field === 'company_logo' ? 'image/png,image/jpeg,image/webp' : 'application/pdf,image/jpeg,image/png' }}">
+                            @error($field)<p role="alert">{{ $message }}</p>@enderror
+                        </div>
+                    @endforeach
+                </div>
+                <div class="actions"><button class="btn primary" type="submit">Upload documents</button></div>
+            </form>
+        </section>
+    @endif
 </div>
 </body>
 </html>
