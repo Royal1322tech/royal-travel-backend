@@ -152,6 +152,8 @@
         font-variant-numeric: tabular-nums;
     }
 
+    .acf .acf-grid > * { min-width: 0; }
+    .acf .acf-metric { padding: 14px 16px; }
     .acf .acf-amount {
         font-size: 17px;
         font-weight: 700;
@@ -498,7 +500,11 @@
                         <div class="acf-field">
                             <span class="acf-label">{{ $label }}</span>
                             <strong class="acf-value">
-                                {{ $cr->$key ?? 'Not recorded' }}
+                                @if(in_array($key, ['status','refund_status'], true) && isset($cr->$key))
+                                    <span class="acf-badge {{ in_array($cr->$key, ['completed','confirmed'], true) ? 'acf-success' : (in_array($cr->$key, ['pending_review','pending','processing'], true) ? 'acf-warning' : 'acf-neutral') }}">{{ ucfirst(str_replace('_',' ',$cr->$key)) }}</span>
+                                @else
+                                    {{ $cr->$key ?? 'Not recorded' }}
+                                @endif
                             </strong>
                         </div>
 
@@ -539,14 +545,16 @@
                                 Recorded penalty (basis not specified)
                             </span>
                             <strong class="acf-value acf-amount">
-                                {{ $cr->penalty_amount === null ? 'Not recorded' : $cr->penalty_amount.' '.$cr->currency }}
+                                {{ $cr->penalty_amount === null ? 'Not recorded' : number_format((float)$cr->penalty_amount,2).' '.$cr->currency }}
                             </strong>
                         </div>
 
                     </div>
 
                     @php
-                        $supplierResult=json_decode($cr->supplier_result ?? '{}',true);
+                        $rawSupplierResult = $cr->supplier_result ?? null;
+                        $supplierResult = is_string($rawSupplierResult) ? json_decode($rawSupplierResult, true) : (array) $rawSupplierResult;
+                        $supplierResult = is_array($supplierResult) ? $supplierResult : [];
                     @endphp
 
                     <div class="acf-divider"></div>
@@ -561,20 +569,31 @@
 
                     <div class="acf-grid acf-grid-three">
 
-                        @foreach(['amount_payable','amount_refunded','amount_sell'] as $key)
+                        @foreach(['amount_sell'=>'Supplier sell amount','amount_payable'=>'Supplier payable amount','amount_refunded'=>'Supplier reported refund'] as $key=>$label)
 
                             <div class="acf-metric">
                                 <span class="acf-label">
-                                    {{ str_replace('_',' ',$key) }}
+                                    {{ $label }}
                                 </span>
                                 <strong class="acf-value">
-                                    {{ isset($supplierResult[$key]) ? (is_scalar($supplierResult[$key]) ? (string)$supplierResult[$key].' (currency not recorded)' : json_encode($supplierResult[$key],JSON_UNESCAPED_UNICODE)) : 'Not recorded' }}
+                                    @php
+                                        $reported = $supplierResult[$key] ?? null;
+                                        $amount = is_array($reported) ? ($reported['amount'] ?? null) : $reported;
+                                        $currency = is_array($reported) ? ($reported['currency_code'] ?? null) : null;
+                                    @endphp
+                                    {{ is_numeric($amount) ? number_format((float)$amount, 2).' '.($currency ?: '(currency not recorded)') : 'Not recorded' }}
                                 </strong>
                             </div>
 
                         @endforeach
 
                     </div>
+                    @if($rawSupplierResult !== null)
+                        <details class="acf-details">
+                            <summary>Original supplier response</summary>
+                            <pre>{{ is_string($rawSupplierResult) ? $rawSupplierResult : json_encode($rawSupplierResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                        </details>
+                    @endif
 
                 @endif
 
@@ -635,7 +654,7 @@
                     </span>
 
                     <strong class="acf-value acf-amount">
-                        {{ $booking->approved_total === null ? 'Not recorded' : $booking->approved_total.' '.$booking->currency }}
+                        {{ $booking->approved_total === null ? 'Not recorded' : number_format((float)$booking->approved_total,2).' '.$booking->currency }}
                     </strong>
 
                 </div>
@@ -647,7 +666,7 @@
                     </span>
 
                     <strong class="acf-value acf-amount">
-                        {{ $purchasePrice?->supplier_cost === null ? 'Not recorded' : $purchasePrice->supplier_cost.' '.$purchasePrice->currency }}
+                        {{ $purchasePrice?->supplier_cost === null ? 'Not recorded' : number_format((float)$purchasePrice->supplier_cost,2).' '.$purchasePrice->currency }}
                     </strong>
 
                 </div>
@@ -659,7 +678,7 @@
                     </span>
 
                     <strong class="acf-value acf-amount">
-                        {{ $price?->customer_total === null ? 'Not recorded' : $price->customer_total.' '.$price->currency }}
+                        {{ $price?->customer_total === null ? 'Not recorded' : number_format((float)$price->customer_total,2).' '.$price->currency }}
                     </strong>
 
                 </div>
