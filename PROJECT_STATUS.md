@@ -8,3 +8,23 @@
 - Deployment requires a backend image rebuild using the updated Composer lockfile and the existing Laravel scheduler. No new migration or mail configuration. The change applies to new confirmations and pending deliveries.
 
 - Release verification before merge: 25 focused tests, 326 assertions passed using sandbox supplier mocks and in-memory mail. Staging release approved.
+
+- Staging verified after [PR #39](https://github.com/Royal1322tech/royal-travel-backend/pull/39) and [Staging Deploy](https://github.com/Royal1322tech/royal-travel-backend/actions/runs/47105707615). PHP and nginx run `5b6f3c8d43d9946c308c789eb0895463589e3234`. API health returned 200, Dompdf v3.1.6 is installed, and the active scheduler has both reconciliation and invoice retry entries.
+
+- 2026-12-05 Staging incident, booking `HTL-6JTH3E8VNT52LQC4`: the booking contact, customer record, and invoice delivery snapshot all agree on a recipient different from the reported inbox. Laravel recorded the invoice email as `sent` at 13:57:03 UTC, one second after confirmation. No matching application mail error was found and inbox placement or bounce was not independently verified. Scheduler logs show the invoice retry command completing. The delivery row tracks current state, not per-attempt history. No code change or resend was needed for diagnosis. Recovery requires verifying the intended recipient and approval for a targeted correction to the recipient and delivery of the already-issued PDF.
+
+## Reviewed B2B cancellations — 2026-12-06
+
+- RateHawk tiers determine terms after the inclusive Royal cutoff. Supplier deadlines, penalties, and original rules stay internal. Changed terms require fresh acceptance. Supplier confirmation changes booking status; wallet settlement requires an explicitly approved amount.
+- New cancellation events are audited along with mail outbox states. The existing sandbox reconciliation command handles confirmation, approved settlement, and mail. For ambiguous mail, verify non-delivery before using `royal:reconcile-cancellations --retry-mail=<event-id> --verified-not-delivered`.
+- Company Portal, admin booking/account review, invoice adjustment and B2B API use the same cancellation/refund records. API contract is in `docs/b2b-cancellation-api.md`.
+- Apply the additive migration before enabling the release. Preserve completed refunds. Old pending or manual cases can be verified by finance; no historical wallet credits are replayed. Markup allocation, non-USD wallet settlement, and end-customer payouts remain outside automatic calculations.
+
+- Focused verification: 43 tests, 658 assertions passed against temporary PostgreSQL with mocked Sandbox provider and in-memory mail. Blade compiled successfully.
+
+- Final acceptance review: reused 43 tests / 658 assertions. Added focused coverage for the separate RateHawk search/prebook penalty shape, all ten requested notification subjects across the existing scenarios, and the cached hotel-name fallback. The focused reruns passed (4 tests / 89 assertions and 1 test / 19 assertions). Refund adjustment and rejection reasons are also enforced in the service. Supplier rules and settled values remain separate.
+- Remaining acceptance limits: markup allocation and currency conversion are unresolved. No live Staging, SMTP, or parallel-worker stress test was performed.
+
+- Pre-release verification: the configured Staging SMTP transport accepted all ten synthetic TEST notices sent to the authorized test mailbox. Recipient, subject, and rendered customer fields were checked before sending. No live booking, cancellation, refund, or loyalty operation was created; inbox placement was not measured.
+- Two-worker PostgreSQL contention test passed (1 test, 45 assertions). Observed both workers blocked on each contested row. Verified one provider cancellation, one refund credit, one notification, and one loyalty reversal equal to the original award after repeated reconciliation. No production code change was required.
+- Release remains local. The additive migration passed on a new database. Retain the existing Laravel cron and `royal:reconcile-cancellations` schedule. Mail in review requires confirmed non-delivery before using `--retry-mail=<event-id> --verified-not-delivered`. The API contract is unchanged from the reviewed local specification.
