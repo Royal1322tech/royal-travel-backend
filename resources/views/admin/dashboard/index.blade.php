@@ -37,9 +37,11 @@ $stats = [['Total bookings',$total,'#02143C','▤'],['Confirmed',$confirmed,'#16
 <div class="rh-card"><span class="rh-muted">{{ $label }}</span><strong>{{ number_format($value) }}</strong></div>
 @endforeach
 </div>
-<section class="rh-card"><div class="rh-panel-head"><h2>Recent bookings</h2>@if(\Illuminate\Support\Facades\Route::has('admin.bookings.index'))<a class="rh-link" href="{{ route('admin.bookings.index') }}">See all</a>@endif</div><div class="rh-scroll"><table class="rh-table"><thead><tr><th>Booking ID</th><th>Service</th><th>Channel</th><th>Date</th><th>Approved total</th><th>Status</th></tr></thead><tbody>
+<section class="rh-card"><div class="rh-panel-head"><h2>Recent bookings</h2>@if(\Illuminate\Support\Facades\Route::has('admin.bookings.index'))<a class="rh-link" href="{{ route('admin.bookings.index') }}">See all</a>@endif</div><div class="rh-scroll"><table class="rh-table"><thead><tr><th>Booking ID</th><th>Service</th><th>Channel</th><th>Date</th><th>Status</th></tr></thead><tbody>
 @forelse($overview['recentBookings'] as $booking)
-<tr><td><strong>{{ $booking->booking_no }}</strong></td><td>{{ ucfirst($booking->service_type) }}</td><td>{{ strtoupper($booking->channel) }}</td><td>{{ \Illuminate\Support\Carbon::parse($booking->created_at)->format('d M Y') }}</td><td>@if($booking->approved_total !== null){{ number_format((float)$booking->approved_total,2) }} {{ $booking->currency }}@else — @endif</td><td><span class="rh-status {{ $booking->status }}">{{ str_replace('_',' ',ucfirst($booking->status)) }}</span></td></tr>
+<tr><td><strong>{{ $booking->booking_no }}</strong></td><td>{{ ucfirst($booking->service_type) }}</td><td>{{ strtoupper($booking->channel) }}</td><td>{{ \Illuminate\Support\Carbon::parse($booking->created_at)->format('d M Y') }}</td>
+    {{-- <td>@if($booking->approved_total !== null){{ number_format((float)$booking->approved_total,2) }} {{ $booking->currency }}@else — @endif</td> --}}
+    <td><span class="rh-status {{ $booking->status }}">{{ str_replace('_',' ',ucfirst($booking->status)) }}</span></td></tr>
 @empty<tr><td colspan="6" class="rh-empty">No bookings available yet.</td></tr>@endforelse
 </tbody></table></div></section>
 </div>
