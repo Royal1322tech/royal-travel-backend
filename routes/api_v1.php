@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\B2B\LoyaltyWalletController;
 use Illuminate\Support\Facades\Route;
 
 use App\Http\Controllers\Api\V1\B2B\Auth\B2BLoginController;
+use App\Http\Controllers\Api\V1\B2B\Auth\B2BPasswordRecoveryController;
 use App\Http\Controllers\Api\V1\B2B\Auth\CompanyRegistrationController;
 use App\Http\Controllers\Api\V1\B2B\Auth\CompanyEmailVerificationController;
 use App\Http\Controllers\Api\V1\B2B\B2BProfileController;
@@ -85,6 +86,14 @@ Route::prefix('b2b/auth')
         ])
             ->middleware('throttle:b2b-login')
             ->name('login');
+
+        Route::post('/forgot-password', [B2BPasswordRecoveryController::class, 'forgot'])
+            ->middleware('throttle:b2b-forgot-password')
+            ->name('forgot-password');
+
+        Route::post('/reset-password', [B2BPasswordRecoveryController::class, 'reset'])
+            ->middleware('throttle:b2b-reset-password')
+            ->name('reset-password');
 
         Route::post('/verify-otp', [
             CompanyEmailVerificationController::class,

@@ -3,11 +3,13 @@
 use App\Http\Middleware\EnsureAdminPermission;
 use App\Http\Middleware\EnsureB2BApiPermission;
 use App\Http\Middleware\EnsureCompanyPermission;
+use App\Http\Middleware\EnsureCurrentB2BSession;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -40,6 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(append: [
+            EnsureCurrentB2BSession::class,
             SetLocale::class,
         ]);
 
@@ -77,6 +80,9 @@ return Application::configure(basePath: dirname(__DIR__))
 
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is(
+            'api/v1/b2b/auth/forgot-password',
+            'api/v1/b2b/auth/reset-password',
+        ) || $request->expectsJson());
     })
     ->create();
