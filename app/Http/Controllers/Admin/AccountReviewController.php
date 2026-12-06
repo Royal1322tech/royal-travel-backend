@@ -20,7 +20,7 @@ final class AccountReviewController extends Controller
     }
     public function index(Request $request)
     {
-        $f=$request->validate(['search'=>'nullable|string|max:150','status'=>'nullable|string|max:32','channel'=>'nullable|in:b2b,b2c','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d|after_or_equal:from','cancellation_status'=>'nullable|in:none,requested,pending_supplier,cancelled,failed,manual_review','refund_status'=>'nullable|in:pending,completed,not_required,manual_review']);
+        $f=$request->validate(['search'=>'nullable|string|max:150','status'=>'nullable|string|max:32','channel'=>'nullable|in:b2b,b2c','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d|after_or_equal:from','cancellation_status'=>'nullable|in:none,requested,pending_admin,awaiting_acceptance,pending_supplier,cancelled,rejected,failed,manual_review','refund_status'=>'nullable|in:pending,pending_review,full_approved,partial_approved,processing,completed,not_required,rejected,failed,manual_review']);
         $finance=app(PermissionService::class)->adminCan($request->user(),'account_review.finance');
         $q=$this->query($finance);
         if (($f['cancellation_status']??null)==='none') $q->whereNull('cr.status');
@@ -42,9 +42,9 @@ final class AccountReviewController extends Controller
         $price=$finance?DB::table('rt_booking_price_snapshots')->where('booking_id',$id)->orderByDesc('version')->first():null;
         $fx=$price?DB::table('rt_booking_fx_snapshots')->where('price_snapshot_id',$price->id)->get(['base_currency','quote_currency','commercial_rate','observed_at']):collect();
         $refunds=$finance?DB::table('rt_refunds')->where('booking_id',$id)->get(['amount','currency','status','completed_at']):collect();
-        $policy=DB::table('rt_booking_cancellation_policies')->where('booking_id',$id)->first(['verified','supplier_deadline','royal_deadline']);
-        $columns=['id','status','source','reason','requested_by','created_at','sent_at','supplier_confirmed_at','completed_at','refund_status'];
-        if ($finance) $columns=array_merge($columns,['currency','paid_cents','refund_cents','penalty_amount','supplier_result']);
+        $policy=DB::table('rt_booking_cancellation_policies')->where('booking_id',$id)->first(['verified','supplier_deadline','royal_deadline','supplier_policy']);
+        $columns=['id','status','source','reason','requested_by','created_at','sent_at','supplier_confirmed_at','completed_at','refund_status','workflow_version'];
+        if ($finance) $columns=array_merge($columns,['currency','paid_cents','refund_cents','penalty_amount','supplier_result','supplier_charge_cents','supplier_refund_cents','supplier_currency','approved_refund_cents','settled_refund_cents']);
         $cancellations=DB::table('rt_cancellation_requests')->where('booking_id',$id)->orderByDesc('created_at')->orderByDesc('id')->get($columns);
         $walletEntries=collect();
         $purchasePrice=null;

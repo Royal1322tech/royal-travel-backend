@@ -2,6 +2,9 @@
 <dl><dt>Policy verified</dt><dd>{{ filter_var($policy->verified ?? false,FILTER_VALIDATE_BOOLEAN) ? 'Yes' : 'No / unavailable' }}</dd>
 <dt>Royal deadline (UTC)</dt><dd>{{ $policy?->royal_deadline ? \Carbon\Carbon::parse($policy->royal_deadline)->utc()->toIso8601String() : 'Not recorded' }}</dd>
 <dt>Supplier deadline (UTC)</dt><dd>{{ $policy?->supplier_deadline ? \Carbon\Carbon::parse($policy->supplier_deadline)->utc()->toIso8601String() : 'Not recorded' }}</dd></dl>
+@if($policy && ($finance || app(\App\Modules\Identity\Services\PermissionService::class)->adminCan(auth()->user(), 'bookings.cancel')))
+<details><summary>Original supplier cancellation rules</summary><pre>{{ $policy->supplier_policy }}</pre></details>
+@endif
 @forelse($cancellations as $cr)
 <h3>Request {{ $cr->id }}</h3><dl>
 @foreach(['status'=>'Cancellation status','source'=>'Source','requested_by'=>'Actor ID','reason'=>'Reason','created_at'=>'Requested at','sent_at'=>'Dispatch recorded at','supplier_confirmed_at'=>'Supplier confirmed at','completed_at'=>'Cancellation completed at','refund_status'=>'Refund status'] as $key=>$label)<dt>{{ $label }}</dt><dd>{{ $cr->$key ?? 'Not recorded' }}</dd>@endforeach
@@ -14,6 +17,7 @@
 <h4>Supplier reported amounts (not a verified cash settlement)</h4>
 <dl>@foreach(['amount_payable','amount_refunded','amount_sell'] as $key)<dt>{{ str_replace('_',' ',$key) }}</dt><dd>{{ isset($supplierResult[$key]) ? (is_scalar($supplierResult[$key]) ? (string)$supplierResult[$key].' (currency not recorded)' : json_encode($supplierResult[$key],JSON_UNESCAPED_UNICODE)) : 'Not recorded' }}</dd>@endforeach</dl>
 @endif
+@include('admin.bookings.cancellation-actions')
 @empty<p>No cancellation requests recorded.</p>@endforelse
 @if($finance)
 <h3>Original pricing and actual wallet movements</h3>
@@ -27,7 +31,7 @@
 $captures=$walletEntries->where('type','wallet_booking_capture');
 $credits=$walletEntries->where('type','wallet_booking_refund');
 $latest=$cancellations->first();
-$matched=$captures->count()===1 && $credits->count()===1 && $latest && $latest->supplier_confirmed_at && $latest->refund_status==='completed' && $latest->refund_cents!==null && (int)$credits->first()->amount_cents===(int)$latest->refund_cents && (int)$captures->first()->amount_cents===(int)$latest->paid_cents && (int)$credits->first()->amount_cents<=(int)$captures->first()->amount_cents;
+$matched=$captures->count()===1 && $credits->count()===1 && $latest && $latest->supplier_confirmed_at && $latest->refund_status==='completed' && ($latest->settled_refund_cents ?? $latest->refund_cents)!==null && (int)$credits->first()->amount_cents===(int)($latest->settled_refund_cents ?? $latest->refund_cents) && (int)$captures->first()->amount_cents===(int)$latest->paid_cents && (int)$credits->first()->amount_cents<=(int)$captures->first()->amount_cents;
 @endphp
 <dl><dt>Wallet reconciliation</dt><dd>{{ $matched ? 'Recorded refund matches capture and request' : ($latest && $latest->refund_status==='not_required' && $credits->isEmpty() ? 'No wallet refund recorded; request marked not required' : 'Not verified / review required') }}</dd>
 <dt>Actual wallet refund</dt><dd>{{ $credits->count()===1 ? number_format($credits->first()->amount_cents/100,2).' USD' : 'Not established' }}</dd>

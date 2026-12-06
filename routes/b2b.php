@@ -89,6 +89,11 @@ Route::middleware('company.permission:bookings.view')
         ])
             ->whereUuid('id')
             ->name('bookings.show');
+        Route::post('/bookings/{id}/cancel', [BookingController::class, 'cancel'])
+            ->whereUuid('id')->middleware('company.permission:bookings.cancel')->name('bookings.cancel');
+        Route::post('/bookings/{id}/cancellation-preview', [BookingController::class, 'cancellationPreview'])
+            ->whereUuid('id')->middleware('company.permission:bookings.cancel')->name('bookings.cancellation-preview');
+
 
     });
 

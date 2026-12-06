@@ -262,4 +262,37 @@
 
 </section>
 
+<section class="detail-panel">
+    <h2>Cancellation and agency wallet refund</h2>
+    <p>{{ $cancellationPolicy['message'] }}</p>
+    @if($cancellationPolicy['free_cancellation_until'])
+        <p>Royal cancellation deadline (UTC) {{ $cancellationPolicy['free_cancellation_until'] }}</p>
+    @endif
+    @if($cancellation)
+        <p>Cancellation {{ str_replace('_', ' ', $cancellation['status']) }} · Refund {{ str_replace('_', ' ', $cancellation['refund_status'] ?? 'not recorded') }}</p>
+        @foreach(['approved_refund_cents' => 'Approved agency wallet refund', 'settled_refund_cents' => 'Settled agency wallet refund'] as $key => $label)
+            @if($cancellation[$key] !== null)<p>{{ $label }} · {{ $cancellation['currency'] }} {{ number_format($cancellation[$key] / 100, 2) }}</p>@endif
+        @endforeach
+        @if($cancellation['status'] === 'awaiting_acceptance')<p>Review and accept the current terms to continue.</p>@endif
+    @endif
+    @if($canCancelBooking && $booking->status === 'confirmed' && (!$cancellation || $cancellation['status'] === 'awaiting_acceptance'))
+        <form method="POST" action="{{ route('company-portal.bookings.cancellation-preview', $booking->id) }}">
+            @csrf
+            <button type="submit">Refresh cancellation terms</button>
+        </form>
+    @endif
+    @if($canCancelBooking && $cancellationPolicy['can_request_cancellation'] && (!$cancellation || $cancellation['status'] === 'awaiting_acceptance'))
+        <form method="POST" action="{{ route('company-portal.bookings.cancel', $booking->id) }}">
+            @csrf
+            <input type="hidden" name="preview_token" value="{{ $cancellationPolicy['preview_token'] }}">
+            <label>Reason <input name="reason" required maxlength="1000"></label>
+            <label><input type="checkbox" name="accept_cancellation_terms" value="1" required> I accept the cancellation terms shown above.</label>
+            @if($cancellationPolicy['type'] === 'non_refundable')
+                <label><input type="checkbox" name="accept_non_refundable" value="1" required> I accept that the booking is non-refundable.</label>
+            @endif
+            <button type="submit">Request cancellation</button>
+        </form>
+    @endif
+</section>
+
 @endsection

@@ -13,5 +13,14 @@
 </table>
 @endif
 <h2>Invoice items</h2><table><tr><th>Description</th><th>Amount</th></tr>@foreach($invoice['items'] as $item)<tr><td>{{ $item['description'] }}</td><td>{{ $invoice['currency'] }} {{ $item['amount'] }}</td></tr>@endforeach<tr><th>Total</th><th>{{ $invoice['currency'] }} {{ $invoice['total'] }}</th></tr></table>
-@if($invoice['cancellation'])<p>Booking cancelled. Customer refund and cancellation charge are not verified. Original invoice amount is unchanged.</p>@endif
+@if($invoice['cancellation'])
+<h2>Cancellation adjustment</h2>
+<p>Booking cancelled. The original invoice total remains unchanged.</p>
+@if($invoice['cancellation']['agency_wallet_refund_status'])
+<p>Agency wallet refund status: {{ str_replace('_', ' ', $invoice['cancellation']['agency_wallet_refund_status']) }}</p>
+@endif
+@if($invoice['cancellation']['agency_wallet_refund_cents'] !== null)
+<p>Settled agency wallet credit: {{ $invoice['currency'] }} {{ number_format($invoice['cancellation']['agency_wallet_refund_cents'] / 100, 2) }}.</p>
+@endif
+@endif
 <small>Booking and contact details reflect current records; invoice number, issue date and amounts reflect the issued invoice.</small></body></html>

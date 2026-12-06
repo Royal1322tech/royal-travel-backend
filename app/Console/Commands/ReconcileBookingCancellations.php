@@ -1,9 +1,51 @@
 <?php
+
 namespace App\Console\Commands;
+
+use App\Services\Bookings\BookingCancellationService;
+use App\Services\Bookings\CancellationActivity;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use App\Services\Bookings\BookingCancellationService;
-final class ReconcileBookingCancellations extends Command {
- protected $signature='royal:reconcile-cancellations {--limit=50}';protected $description='Check pending sandbox cancellations without resending cancel';
- public function handle(BookingCancellationService $s): int {$failed=0;foreach(DB::table('rt_cancellation_requests')->where(function($q){$q->where('status','pending_supplier')->orWhere(fn($q)=>$q->whereNotNull('supplier_confirmed_at')->where('refund_status','pending'));})->where('sent_at','<',now()->subMinutes(2))->orderBy('sent_at')->limit(max(1,min(100,(int)$this->option('limit'))))->get() as $c){try{$s->reconcile($c);}catch(\Throwable $e){report($e);$failed++;$this->warn('Pending review: '.$c->id);}}return $failed?1:0;}
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+final class ReconcileBookingCancellations extends Command
+{
+    protected $signature = 'royal:reconcile-cancellations {--limit=50} {--retry-mail=} {--verified-not-delivered}';
+    protected $description = 'Check sandbox cancellations, settle approved refunds and deliver notifications';
+
+    public function handle(BookingCancellationService $service, CancellationActivity $activity): int
+    {
+        if (config('services.ratehawk.environment') !== 'sandbox' || !config('services.ratehawk.allow_sandbox_finish')) {
+            return self::SUCCESS;
+        }
+        if (($id = $this->option('retry-mail')) !== null) {
+            $id = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($id === false || !$this->option('verified-not-delivered')) {
+                $this->error('Provide an event ID and verify non-delivery with the mail provider before retrying.');
+
+                return self::FAILURE;
+            }
+
+            return $activity->retryReviewed($id) ? self::SUCCESS : self::FAILURE;
+        }
+        $limit = max(1, min(100, (int) $this->option('limit')));
+        $requests = DB::table('rt_cancellation_requests')->where(function ($query): void {
+            $query->where(fn ($pending) => $pending->where('status', 'pending_supplier')->where('sent_at', '<', now()->subMinutes(2)))
+                ->orWhere(fn ($approved) => $approved->whereNotNull('workflow_version')->whereNotNull('supplier_confirmed_at')
+                    ->whereIn('refund_status', ['full_approved', 'partial_approved', 'processing']));
+        })->orderBy('created_at')->limit($limit)->get();
+        $failed = false;
+        foreach ($requests as $request) {
+            try {
+                $service->reconcile($request);
+            } catch (Throwable $error) {
+                $failed = true;
+                Log::warning('Cancellation reconciliation deferred.', ['request_id' => $request->id, 'error_type' => get_class($error)]);
+            }
+        }
+        $activity->deliverPending($limit);
+
+        return $failed ? self::FAILURE : self::SUCCESS;
+    }
 }

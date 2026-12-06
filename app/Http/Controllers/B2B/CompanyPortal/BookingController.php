@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\B2B\CompanyPortal;
 
 use App\Http\Controllers\Controller;
+use App\Services\Bookings\BookingCancellationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -24,6 +25,9 @@ final class BookingController extends Controller
                 'b.id',
                 'b.booking_no',
                 'b.status',
+                'b.company_id',
+                'b.service_type',
+                'b.channel',
                 'b.currency',
                 'b.approved_total',
                 'b.created_at',
@@ -157,9 +161,41 @@ final class BookingController extends Controller
             ->orderByDesc('is_lead')
             ->get();
 
+        $service = app(BookingCancellationService::class);
+        $cancellation = $service->latest($booking->id);
+        $cancellationPolicy = $service->preview($booking);
+        $canCancelBooking = app(\App\Modules\Identity\Services\PermissionService::class)
+            ->userCan($request->user(), 'bookings.cancel', $company->id);
+
         return view(
             'b2b.company-portal.bookings.show',
-            compact('company', 'booking', 'guests')
+            compact('company', 'booking', 'guests', 'cancellation', 'cancellationPolicy', 'canCancelBooking')
         );
+    }
+
+    public function cancellationPreview(Request $request, string $id, BookingCancellationService $service)
+    {
+        $company = $request->attributes->get('portal_company');
+        abort_unless($company, 403);
+        abort_unless($this->query($company->id)->where('b.id', $id)->exists(), 404);
+        $service->refreshPreview($id);
+
+        return redirect()->route('company-portal.bookings.show', $id);
+    }
+
+    public function cancel(Request $request, string $id, BookingCancellationService $service)
+    {
+        $company = $request->attributes->get('portal_company');
+        abort_unless($company, 403);
+        abort_unless($this->query($company->id)->where('b.id', $id)->exists(), 404);
+        $data = $request->validate([
+            'reason' => 'required|string|max:1000',
+            'preview_token' => 'required|string|size:64',
+            'accept_cancellation_terms' => 'accepted',
+            'accept_non_refundable' => 'sometimes|accepted',
+        ]);
+        $service->submit($id, (int) $request->user()->getAuthIdentifier(), 'portal', $data);
+
+        return redirect()->route('company-portal.bookings.show', $id);
     }
 }
