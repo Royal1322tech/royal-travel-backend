@@ -206,6 +206,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $api = $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/invoice")->assertOk();
         $data = $api->json('data');
         $this->assertSame(self::SELLING, $data['total']);
+        $this->assertNull($data['cancellation']);
         $this->assertSame('USD', $data['currency']);
         $this->assertSame('Invoice Test Hotel', $data['hotel_name']);
         $this->assertSame('Mona Hassan', $data['customer_name']);

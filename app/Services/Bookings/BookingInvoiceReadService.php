@@ -41,7 +41,36 @@ final class BookingInvoiceReadService
             ])->all();
         $customer=DB::table('rt_customers')->where('id',$b->customer_id)->where('company_id',$b->company_id)->first(['first_name','last_name']);
         $company=DB::table('rt_companies')->where('id',$b->company_id)->value('legal_name');
-        $adjustment = $b->status === 'cancelled' ? app(BookingCancellationService::class)->latest($b->id) : null;
-        return ['invoice_id'=>$invoice->id,'invoice_no'=>$invoice->invoice_no,'issued_at'=>$invoice->issued_at,'invoice_status'=>$invoice->status,'booking_id'=>$b->id,'booking_no'=>$b->booking_no,'booking_status'=>$b->status,'company_name'=>$company,'customer_name'=>$customer?trim($customer->first_name.' '.$customer->last_name):null,'hotel_name'=>$hotelName,'guests'=>$guests,'check_in'=>$hotel?->check_in,'check_out'=>$hotel?->check_out,'rooms_count'=>$hotel?->rooms_count===null?null:(int)$hotel->rooms_count,'nights'=>$hotel?->check_in && $hotel?->check_out?(int)\Carbon\Carbon::parse($hotel->check_in)->diffInDays(\Carbon\Carbon::parse($hotel->check_out)):null,'currency'=>trim($invoice->currency),'total'=>bcadd((string)$invoice->total,'0',2),'items'=>$lines->map(fn($l)=>['description'=>$l->description,'amount'=>bcadd((string)$l->amount,'0',2)])->values()->all(),'cancellation'=>$b->status==='cancelled'?['status'=>'cancelled','customer_refund_amount'=>null,'customer_cancellation_charge'=>null,'agency_wallet_refund_status'=>$adjustment['refund_status']??null,'agency_wallet_refund_cents'=>$adjustment['settled_refund_cents']??null]:null];
+        return [
+            'invoice_id' => $invoice->id,
+            'invoice_no' => $invoice->invoice_no,
+            'issued_at' => $invoice->issued_at,
+            'invoice_status' => $invoice->status,
+            'booking_id' => $b->id,
+            'booking_no' => $b->booking_no,
+            'booking_status' => $b->status,
+            'company_name' => $company,
+            'customer_name' => $customer ? trim($customer->first_name.' '.$customer->last_name) : null,
+            'hotel_name' => $hotelName,
+            'guests' => $guests,
+            'check_in' => $hotel?->check_in,
+            'check_out' => $hotel?->check_out,
+            'rooms_count' => $hotel?->rooms_count === null ? null : (int) $hotel->rooms_count,
+            'nights' => $hotel?->check_in && $hotel?->check_out
+                ? (int) \Carbon\Carbon::parse($hotel->check_in)->diffInDays(\Carbon\Carbon::parse($hotel->check_out))
+                : null,
+            'currency' => trim($invoice->currency),
+            'total' => bcadd((string) $invoice->total, '0', 2),
+            'items' => $lines->map(fn ($line) => [
+                'description' => $line->description,
+                'amount' => bcadd((string) $line->amount, '0', 2),
+            ])->values()->all(),
+            // No customer cancellation amounts are recorded by the current workflow.
+            'cancellation' => $b->status === 'cancelled' ? [
+                'status' => 'cancelled',
+                'customer_refund_amount' => null,
+                'customer_cancellation_charge' => null,
+            ] : null,
+        ];
     }
 }

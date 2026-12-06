@@ -160,17 +160,17 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertDatabaseHas('rt_bookings', ['id' => $id, 'status' => 'cancelled']);
         $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'refund_status' => 'pending_review', 'supplier_refund_cents' => 4200]);
         $this->assertSame($confirmedBalance, $this->wallet($company)->wallet_cents);
+        $this->assertPrivateCancelledInvoice($id, $token, 'pending_review', null, null);
 
         $service = app(BookingCancellationService::class);
         $service->decideRefund($id, $request, $user->id, 'approve_full', null, null);
+        $this->assertPrivateCancelledInvoice($id, $token, 'full_approved', 4620, null);
         $service->settle($request);
         $service->settle($request);
         $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'refund_status' => 'completed', 'settled_refund_cents' => 4620]);
         $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
         $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->count());
-        $invoice = $this->withToken($token)->getJson("/api/v1/b2b/bookings/$id/invoice")->assertOk()
-            ->assertJsonPath('data.total', self::SELLING)->assertJsonPath('data.cancellation.agency_wallet_refund_cents', 4620);
-        $this->assertArrayNotHasKey('supplier_result', $invoice->json('data.cancellation'));
+        $this->assertPrivateCancelledInvoice($id, $token, 'completed', 4620, 4620);
 
         $this->travel(3)->minutes();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
@@ -186,6 +186,44 @@ final class ReviewedCancellationTest extends TestCase
             $this->assertStringNotContainsString('42.00', $message->getHtmlBody());
             $this->assertStringNotContainsString('supplier deadline', strtolower($message->getHtmlBody()));
         }
+
+        $admin = User::factory()->create();
+        DB::table('rt_admin_access')->insert(['user_id' => $admin->id, 'is_enabled' => true]);
+        DB::table('rt_user_roles')->insert([
+            'user_id' => $admin->id,
+            'company_id' => null,
+            'role_id' => DB::table('rt_roles')->where('code', 'super_admin')->where('portal', 'admin')->value('id'),
+        ]);
+        $this->withoutVite()->withoutToken();
+        $this->app['auth']->forgetGuards();
+        $this->withSession(['auth_portal' => 'admin'])->actingAs($admin, 'web')
+            ->get(route('admin.bookings.show', $id))->assertOk()
+            ->assertSee('Approved agency wallet refund 46.20 USD')
+            ->assertSee('Settled agency wallet refund 46.20 USD')
+            ->assertSee('Supplier refund USD 42.00');
+    }
+
+    private function assertPrivateCancelledInvoice(string $id, string $token, string $status, ?int $approved, ?int $settled): void
+    {
+        $path = "/api/v1/b2b/bookings/$id";
+        $data = $this->withToken($token)->getJson("$path/invoice")->assertOk()
+            ->assertJsonPath('data.total', self::SELLING)
+            ->assertJsonMissingPath('data.cancellation.agency_wallet_refund_status')
+            ->assertJsonMissingPath('data.cancellation.agency_wallet_refund_cents')
+            ->json('data');
+        $this->assertSame([
+            'status' => 'cancelled',
+            'customer_refund_amount' => null,
+            'customer_cancellation_charge' => null,
+        ], $data['cancellation']);
+        $download = $this->get("$path/invoice/download")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF-', $download->getContent());
+
+        $this->getJson("$path/cancellation-status")->assertOk()
+            ->assertJsonPath('data.refund_status', $status)
+            ->assertJsonPath('data.approved_refund_cents', $approved)
+            ->assertJsonPath('data.settled_refund_cents', $settled)
+            ->assertJsonPath('data.refund_destination', 'agency_wallet');
     }
 
     public function test_partial_refund_requires_renewal_and_adjustment_and_can_retry_failed_settlement(): void
