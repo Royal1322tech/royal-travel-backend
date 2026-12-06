@@ -149,32 +149,83 @@
         display: none;
     }
 
-    .rt-sidebar .rt-brand strong {
-        color: #02143c;
-        font-weight: 700;
-    }
+   /* =========================
+   Royal Vacation Branding
+========================= */
 
-    .rt-sidebar .rt-brand small {
-        color: #647084;
-        font-size: 10px;
-        letter-spacing: .08em;
-    }
+.rt-sidebar .rt-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 18px 16px;
+    margin: 0;
+    height: auto;
+    min-height: 0;
+    flex-shrink: 0;
+    background: #fff;
+    border-bottom: 1px solid #e9edf3;
+    text-decoration: none;
+    box-sizing: border-box;
+}
+
+.rt-sidebar .rt-brand-logo {
+    display: block;
+    width: 110px;
+    height: 110px;
+    min-width: 110px;
+    max-width: 110px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    object-fit: contain;
+    object-position: center;
+    background: #000;
+    padding: 5px;
+    box-sizing: border-box;
+    border: 2px solid #b7731e;
+}
+
+.rt-sidebar .rt-brand-caption {
+    display: block;
+    color: #647084;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    line-height: 1.5;
+    text-align: center;
+    text-transform: uppercase;
+}
+
+.rt-sidebar .rt-brand:hover {
+    background: #ffffff;
+}
+
+.rt-sidebar .rt-brand:focus-visible {
+    outline: 2px solid #b7731e;
+    outline-offset: -3px;
+}
 </style>
 
 <aside class="rt-sidebar" aria-label="Admin navigation">
 
-    <a href="{{ route('admin.dashboard') }}" class="rt-brand">
+    <a href="{{ route('admin.dashboard') }}"
+   class="rt-brand"
+   aria-label="Royal Vacation Dashboard">
 
-        <span class="rt-brand-mark">
-            R<span class="rt-brand-mark-dot">.</span>
-        </span>
+    <img
+        src="{{ asset('images/branding/royal-logo.webp') }}"
+        alt="Royal Vacation"
+        class="rt-brand-logo"
+        width="110"
+        height="110"
+    >
 
-        <span>
-            <strong>Royal Travel</strong>
-            <small>ADMIN WORKSPACE</small>
-        </span>
+    <small class="rt-brand-caption">
+        ADMIN WORKSPACE
+    </small>
 
-    </a>
+</a>
 
     <nav class="rt-sidebar-nav" aria-label="Primary">
 

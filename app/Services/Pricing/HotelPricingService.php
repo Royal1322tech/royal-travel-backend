@@ -279,81 +279,85 @@ final class HotelPricingService
      * This method must only receive verified supplier prices,
      * never a display price or nightly price.
      */
-    public function quoteUsd(
-        string $supplierTotal,
-        string $channel,
-        ?string $companyId = null
-    ): array {
-        $cost = $this->toCents($supplierTotal);
+  public function quoteUsd(
+    string $supplierTotal,
+    string $channel,
+    ?string $companyId = null
+): array {
+    $cost = $this->toCents($supplierTotal);
 
-        /*
-        |--------------------------------------------------------------------------
-        | B2C Pricing
-        |--------------------------------------------------------------------------
-        */
+    /*
+    |--------------------------------------------------------------------------
+    | B2C Pricing
+    |--------------------------------------------------------------------------
+    */
 
-        if ($channel === 'b2c') {
-            $royal = $this->activeRule('royal_direct');
+    if ($channel === 'b2c') {
+        $royal = $this->activeRule('royal_direct');
 
-            if (!$royal) {
-                throw new PricingNotConfiguredException(
-                    'Royal direct pricing is not configured.'
-                );
-            }
-
-            $direct = $this->apply($cost, $royal);
-
-            return [
-                'currency' => 'USD',
-                'selling_price' => $this->dollars($direct),
-                'royal_policy_id' => $royal['policy_id'],
-            ];
-        }
-
-        /*
-        |--------------------------------------------------------------------------
-        | B2B Pricing
-        |--------------------------------------------------------------------------
-        */
-
-        if ($channel !== 'b2b') {
-            throw new InvalidArgumentException(
-                'Unsupported channel.'
-            );
-        }
-
-        $companyId = $this->uuid($companyId);
-
-        $royal = $this->activeRule(
-            'royal_b2b',
-            $companyId
-        );
-
-        $company = $this->activeRule(
-            'company_b2b',
-            $companyId
-        );
-
-        if (!$royal || !$company) {
+        if (!$royal) {
             throw new PricingNotConfiguredException(
-                'Company pricing is not configured.'
+                'Royal direct pricing is not configured.'
             );
         }
 
-        // Royal markup on supplier cost.
-        $wholesale = $this->apply($cost, $royal);
-
-        // Company markup on agency purchase price.
-        $retail = $this->apply($wholesale, $company);
+        $direct = $this->apply($cost, $royal);
 
         return [
             'currency' => 'USD',
-            'selling_price' => $this->dollars($retail),
-            'company_buy_price' => $this->dollars($wholesale),
+            'selling_price' => $this->dollars($direct),
             'royal_policy_id' => $royal['policy_id'],
-            'company_policy_id' => $company['policy_id'],
         ];
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | B2B Pricing
+    |--------------------------------------------------------------------------
+    */
+
+    if ($channel !== 'b2b') {
+        throw new InvalidArgumentException(
+            'Unsupported channel.'
+        );
+    }
+
+    $companyId = $this->uuid($companyId);
+
+    $royal = $this->activeRule(
+        'royal_b2b',
+        $companyId
+    );
+
+    $company = $this->activeRule(
+        'company_b2b',
+        $companyId
+    );
+
+    // Royal pricing is required.
+    if (!$royal) {
+        throw new PricingNotConfiguredException(
+            'Royal B2B pricing is not configured.'
+        );
+    }
+
+    // Royal markup on supplier cost.
+    $wholesale = $this->apply($cost, $royal);
+
+    // Company markup is optional.
+    // If not configured, use the agency purchase price.
+    $retail = $company
+        ? $this->apply($wholesale, $company)
+        : $wholesale;
+
+    return [
+        'currency' => 'USD',
+        'selling_price' => $this->dollars($retail),
+        'company_buy_price' => $this->dollars($wholesale),
+        'royal_policy_id' => $royal['policy_id'],
+        'company_policy_id' => $company['policy_id'] ?? null,
+    ];
+}
 
     /**
      * Convert USD dollar string to integer cents.
