@@ -25,6 +25,7 @@ class B2BPasswordRecoveryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withoutVite();
 
         config(['b2b_recovery.reset_url' => 'https://customer.example.test/reset-password']);
         Mail::fake();
