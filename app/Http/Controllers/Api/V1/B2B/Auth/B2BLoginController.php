@@ -21,20 +21,23 @@ class B2BLoginController extends Controller
             'channel' => ['required', 'in:website,mobile'],
         ]);
 
-        $user = User::query()->where('email', strtolower(trim($data['email'])))->first();
-        if (! $user || ! Hash::check($data['password'], $user->password)
-            || $user->must_change_password || ! $user->hasVerifiedEmail()
-            || ! $this->hasActiveCompanyAccess($user->id, $data['company_id'])) {
-            throw ValidationException::withMessages([
-                'email' => ['Invalid credentials or account not activated.'],
-            ]);
-        }
+        // A login using the previous password must not issue a token after a reset revokes tokens.
+        [$user, $token] = DB::transaction(function () use ($data): array {
+            $user = User::query()->where('email', strtolower(trim($data['email'])))->lockForUpdate()->first();
+            if (! $user || ! Hash::check($data['password'], $user->password)
+                || $user->must_change_password || ! $user->hasVerifiedEmail()
+                || ! $this->hasActiveCompanyAccess($user->id, $data['company_id'])) {
+                throw ValidationException::withMessages([
+                    'email' => ['Invalid credentials or account not activated.'],
+                ]);
+            }
 
-        $token = $user->createToken(
-            'b2b-' . $data['channel'],
-            ['b2b:access', 'company:' . $data['company_id']],
-            now()->addDays(7)
-        )->plainTextToken;
+            return [$user, $user->createToken(
+                'b2b-' . $data['channel'],
+                ['b2b:access', 'company:' . $data['company_id']],
+                now()->addDays(7)
+            )->plainTextToken];
+        });
 
         return response()->json([
             'message' => 'Login successful.',

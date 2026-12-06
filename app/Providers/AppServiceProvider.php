@@ -1,7 +1,10 @@
 <?php
 namespace App\Providers;
 
+use App\Http\Middleware\EnsureCurrentB2BSession;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -23,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
         }
 
         $this->configureB2BAuthRateLimits();
+        Event::listen(Login::class, [EnsureCurrentB2BSession::class, 'stamp']);
     }
 
     /**
@@ -60,6 +64,16 @@ class AppServiceProvider extends ServiceProvider
             // Distributed guessing against one account from many networks.
             Limit::perMinute(10)->by($account($identifier($request, 'email'))),
             // Many accounts from one network.
+            Limit::perMinute(20)->by($ip($request)),
+        ]);
+
+        RateLimiter::for('b2b-forgot-password', fn (Request $request) => [
+            Limit::perMinutes(30, 3)->by($account($identifier($request, 'email'))),
+            Limit::perHour(20)->by($ip($request)),
+        ]);
+
+        RateLimiter::for('b2b-reset-password', fn (Request $request) => [
+            Limit::perMinute(5)->by($account($identifier($request, 'email'))),
             Limit::perMinute(20)->by($ip($request)),
         ]);
 

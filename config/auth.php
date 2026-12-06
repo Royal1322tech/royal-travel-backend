@@ -104,6 +104,13 @@ return [
         'throttle' => 60,
     ],
 
+    'b2b_recovery' => [
+        'provider' => 'users',
+        'table' => 'b2b_recovery_tokens',
+        'expire' => 30,
+        'throttle' => 60,
+    ],
+
     'b2b_users' => [
         'provider' => 'users',
         'table' => 'b2b_password_reset_tokens',

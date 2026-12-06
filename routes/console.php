@@ -62,3 +62,5 @@ Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verif
 })->purpose('Retry confirmed booking invoices that have not reached the mail transport');
 
 Schedule::command('bookings:deliver-pending-invoices')->everyMinute()->withoutOverlapping(15);
+
+Schedule::command('auth:clear-resets b2b_recovery')->daily()->withoutOverlapping();
