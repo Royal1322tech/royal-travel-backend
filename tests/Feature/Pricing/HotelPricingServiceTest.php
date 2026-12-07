@@ -6,7 +6,7 @@ use App\Services\Pricing\HotelPricingService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use RuntimeException;
+use App\Services\Pricing\PricingNotConfiguredException;
 use Tests\TestCase;
 
 class HotelPricingServiceTest extends TestCase
@@ -86,12 +86,12 @@ class HotelPricingServiceTest extends TestCase
         $this->assertSame('120.00', $quote['selling_price']);
     }
 
-    public function test_missing_company_pricing_is_rejected(): void
+    public function test_missing_royal_pricing_is_rejected(): void
     {
         $companyId = $this->createCompany();
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Company pricing is not configured');
+        $this->expectException(PricingNotConfiguredException::class);
+        $this->expectExceptionMessage('Royal B2B pricing is not configured');
 
         $this->pricing->quoteUsd('100.00', 'b2b', $companyId);
     }
