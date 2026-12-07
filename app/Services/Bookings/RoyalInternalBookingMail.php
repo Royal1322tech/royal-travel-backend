@@ -16,7 +16,7 @@ final class RoyalInternalBookingMail
             $booking = DB::table('rt_bookings')
                 ->where('id', $bookingId)
                 ->where('status', 'confirmed')
-                ->first(['booking_no', 'approved_total', 'currency']);
+                ->first(['booking_no', 'approved_total', 'currency', 'selling_price_wallet']);
 
             if ($booking?->approved_total === null) {
                 return;
@@ -37,6 +37,14 @@ final class RoyalInternalBookingMail
                 throw new \RuntimeException('Invalid Royal internal mailbox.');
             }
             $amount = bcadd((string) $booking->approved_total, '0', 2);
+            if ($booking->selling_price_wallet) {
+                $snapshot = DB::table('rt_booking_price_snapshots')->where('booking_id', $bookingId)
+                    ->whereNotNull('approved_at')->orderBy('version')->first(['supplier_cost', 'admin_markup']);
+                if ($snapshot?->supplier_cost === null || $snapshot->admin_markup === null) {
+                    throw new \RuntimeException('Missing approved purchase price.');
+                }
+                $amount = bcadd($snapshot->supplier_cost, $snapshot->admin_markup, 2);
+            }
             $body = "Booking: {$booking->booking_no}\n"
                 . "Agency purchase price including Royal markup: {$booking->currency} {$amount}\n";
 

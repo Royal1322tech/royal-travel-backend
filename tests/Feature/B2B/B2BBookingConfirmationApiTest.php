@@ -65,12 +65,14 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $bookingId = $response->json('booking_id');
         $booking = DB::table('rt_bookings')->where('id', $bookingId)->first();
-        $this->assertSame(0, bccomp((string) $booking->approved_total, self::PURCHASE, 6));
+        // The wallet is charged the final customer selling price (2026-12-07 business rule).
+        $this->assertSame(0, bccomp((string) $booking->approved_total, self::SELLING, 6));
         $this->assertSame($this->supplierId(), (string) $booking->supplier_id);
 
         $snapshots = DB::table('rt_booking_price_snapshots')->where('booking_id', $bookingId)->orderBy('version')->get();
         $this->assertCount(2, $snapshots);
-        $this->assertSame(0, bccomp((string) $snapshots[0]->customer_total, self::PURCHASE, 6));
+        $this->assertSame(0, bccomp((string) $snapshots[0]->customer_total, self::SELLING, 6));
+        $this->assertSame(0, bccomp((string) $snapshots[0]->company_markup, bcsub(self::SELLING, self::PURCHASE, 2), 6));
         $this->assertNotNull($snapshots[0]->approved_at);
         $this->assertSame(0, bccomp((string) $snapshots[1]->customer_total, self::SELLING, 6));
         foreach ($snapshots as $snapshot) {
@@ -155,7 +157,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
     // ------------------------------------------------------- confirmation
 
-    public function test_confirm_full_success_reserves_and_captures_the_agency_purchase_price_once(): void
+    public function test_confirm_full_success_reserves_and_captures_the_selling_price_once(): void
     {
         $companyId = $this->company(50000);
         [$user, $token] = $this->member($companyId);
@@ -177,14 +179,14 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame(['form', 'finish', 'status'], array_column($supplier->calls, 0));
 
         $wallet = $this->wallet($companyId);
-        $this->assertSame(50000 - 4620, (int) $wallet->wallet_cents);
+        $this->assertSame(50000 - 5500, (int) $wallet->wallet_cents);
         $this->assertSame(0, (int) $wallet->wallet_reserved_cents);
         $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:{$bookingId}:wallet:capture")->count());
 
         // Repeat: no supplier call, no second capture.
         $this->forbidSupplier();
         $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('status', 'confirmed');
-        $this->assertSame(50000 - 4620, (int) $this->wallet($companyId)->wallet_cents);
+        $this->assertSame(50000 - 5500, (int) $this->wallet($companyId)->wallet_cents);
         $this->assertSame(1, DB::table('rt_financial_reservations')->where('booking_id', $bookingId)->count());
         $this->assertDeferredConstraintsHold();
     }
@@ -312,7 +314,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $this->confirm($token, $bookingId)->assertOk()
             ->assertJson(['status' => 'draft', 'confirmation_state' => 'processing', 'confirmed_at' => null]);
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
         $this->assertSame(50000, (int) $this->wallet($companyId)->wallet_cents);
 
         $this->app['auth']->forgetGuards();
@@ -329,13 +331,13 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertCount(1, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
         $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
         $this->assertCount(1, $this->customerMessages());
-        $this->assertSame(50000 - 4620, (int) $this->wallet($companyId)->wallet_cents);
+        $this->assertSame(50000 - 5500, (int) $this->wallet($companyId)->wallet_cents);
         $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:{$bookingId}:wallet:capture")->count());
     }
 
     public function test_insufficient_wallet_creates_no_attempt_and_calls_no_supplier(): void
     {
-        $companyId = $this->company(4619);
+        $companyId = $this->company(5499);
         [$user, $token] = $this->member($companyId);
         $bookingId = $this->createDraft($user, $token, $companyId);
         $this->forbidSupplier();
@@ -353,12 +355,12 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $response = $this->confirm($token, $bookingId)->assertStatus(409)->assertJsonPath('confirmation_state', 'form_unknown');
         $this->assertStringNotContainsString('cURL', (string) $response->getContent());
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
 
         $this->forbidSupplier();
         $this->confirm($token, $bookingId)->assertStatus(409);
         $this->assertSame('form_unknown', $this->attemptState($bookingId));
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
     }
 
     public function test_unknown_finish_outcome_keeps_funds_held_then_reconciles_without_resending(): void
@@ -370,7 +372,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $this->confirm($token, $bookingId)->assertStatus(409)->assertJsonPath('confirmation_state', 'finish_unknown');
         $this->assertSame('draft', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
 
         $supplier = $this->fakeSupplier(['status' => [self::OK_STATUS]]);
         $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('status', 'confirmed');
@@ -388,7 +390,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->confirm($token, $bookingId)->assertOk()
             ->assertJson(['status' => 'draft', 'confirmation_state' => 'finish_unknown']);
         $this->assertSame('held', DB::table('rt_financial_reservations')->where('booking_id', $bookingId)->value('state'));
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
     }
 
     public function test_expired_prebook_before_any_attempt_reserves_nothing(): void
@@ -408,7 +410,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         [$user, $token] = $this->member($companyId);
         $bookingId = $this->createDraft($user, $token, $companyId);
         app(\App\Services\Hotels\RateHawkBookingOrchestrator::class)->prepare($bookingId);
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
         DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $bookingId)->update(['prebook_verified_at' => now()->subMinutes(11)]);
 
         $this->confirm($token, $bookingId)->assertStatus(410);
@@ -448,7 +450,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         // Uncertain state: reconcile only (status lookup); never abandon or release.
         $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('confirmation_state', 'processing');
         $this->assertSame('held', DB::table('rt_financial_reservations')->where('booking_id', $bookingId)->value('state'));
-        $this->assertSame(4620, (int) $this->wallet($companyId)->wallet_reserved_cents);
+        $this->assertSame(5500, (int) $this->wallet($companyId)->wallet_reserved_cents);
     }
 
     public function test_form_deposit_differing_from_verified_price_is_never_finished(): void

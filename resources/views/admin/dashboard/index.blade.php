@@ -33,7 +33,7 @@ $stats = [['Total bookings',$total,'#02143C','▤'],['Confirmed',$confirmed,'#16
 @endforeach
 </div></div></section></div>
 <div class="rh-secondary">
-@foreach([['Total orders',$overview['totalOrders']],['Registered companies',$overview['totalCompanies']],['Pending refunds',$overview['pendingRefunds']]] as [$label,$value])
+@foreach([['Total orders',$overview['totalOrders']],['Registered companies',$overview['totalCompanies']],['Pending refunds',$overview['pendingRefunds']],['Cancellations awaiting Royal action',$overview['cancellationActions'] ?? 0]] as [$label,$value])
 <div class="rh-card"><span class="rh-muted">{{ $label }}</span><strong>{{ number_format($value) }}</strong></div>
 @endforeach
 </div>

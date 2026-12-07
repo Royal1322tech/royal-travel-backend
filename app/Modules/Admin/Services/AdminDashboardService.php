@@ -37,6 +37,12 @@ class AdminDashboardService
             ->where('status', 'requested')
             ->count();
 
+        // Reviewed cancellations waiting on Royal (approval, supplier review, refund review or recovery).
+        $cancellationActions = DB::table('rt_cancellation_requests')->whereNotNull('workflow_version')
+            ->where(fn ($query) => $query->whereIn('status', ['pending_admin', 'manual_review'])
+                ->orWhereIn('refund_status', ['pending_review', 'failed']))
+            ->count();
+
         $recentBookings = DB::table('rt_bookings')
             ->select([
                 'booking_no',
@@ -59,6 +65,7 @@ class AdminDashboardService
             'totalOrders' => $totalOrders,
             'totalCompanies' => $activeCompanies,
             'pendingRefunds' => $pendingRefunds,
+            'cancellationActions' => $cancellationActions,
             'recentBookings' => $recentBookings,
         ];
     }
