@@ -391,3 +391,6 @@ Route::prefix('b2b/bookings/{booking}')->middleware(['auth:sanctum','b2b.api.per
 
 
 require __DIR__.'/invoice_api.php';
+
+Route::post('contact-enquiries', [\App\Http\Controllers\Api\V1\ContactEnquiryController::class, 'store'])
+    ->middleware('throttle:contact-enquiries')->name('api.v1.contact-enquiries.store');

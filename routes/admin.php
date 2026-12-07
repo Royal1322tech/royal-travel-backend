@@ -487,3 +487,12 @@ require __DIR__.'/cancellation_execution.php';
 require __DIR__.'/invoice_admin.php';
 
 require __DIR__.'/booking_mutation.php';
+
+Route::prefix('admin/contact-enquiries')->name('admin.contact-enquiries.')
+    ->middleware(['auth', 'admin.permission:contact_enquiries.view'])->group(function () {
+        $controller = \App\Http\Controllers\Admin\ContactEnquiryController::class;
+        Route::get('/', [$controller, 'index'])->name('index');
+        Route::get('/{enquiry}', [$controller, 'show'])->whereUuid('enquiry')->name('show');
+        Route::post('/{enquiry}', [$controller, 'update'])->whereUuid('enquiry')
+            ->middleware(['admin.permission:contact_enquiries.manage', 'throttle:20,1,contact-enquiry-admin:'])->name('update');
+    });

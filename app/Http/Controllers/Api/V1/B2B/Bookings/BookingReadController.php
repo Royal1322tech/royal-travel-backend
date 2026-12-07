@@ -120,7 +120,7 @@ final class BookingReadController extends Controller
             ])
             ->values();
 
-        return response()->json(['data' => $this->summary($row) + ['guests' => $guests]])
+        return response()->json(['data' => $this->summary($row) + ['guests' => $guests, 'special_requests' => app(\App\Services\Bookings\BookingSpecialRequests::class)->read($row->id)]])
             ->header('Cache-Control', 'no-store');
     }
 

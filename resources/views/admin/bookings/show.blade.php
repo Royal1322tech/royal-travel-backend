@@ -1,6 +1,8 @@
 @extends('admin.layouts.app')
 @section('title', 'Booking Details')
 @section('content')
+@include('shared.booking-special-requests')
+
 @php
     $state = $attempt->state ?? null;
     $status = $booking->status;

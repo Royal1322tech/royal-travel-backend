@@ -9,16 +9,34 @@ final class BookingInvoicePdfService
 {
     public function render(array $data): string
     {
+        return $this->renderDocument('invoices.booking', $data);
+    }
+
+    public function renderDocument(string $view, array $data): string
+    {
+        $branding = app(BookingDocumentBranding::class)->resolve($data['booking_id'] ?? null);
         $options = new Options();
         $options->set('isRemoteEnabled', false);
         $options->set('isPhpEnabled', false);
         $options->set('isJavascriptEnabled', false);
 
+        try {
+            return $this->output($view, $data, $branding, $options);
+        } catch (\Throwable $error) {
+            if ($branding['logo_data_uri'] === null) {
+                throw $error;
+            }
+            $branding['logo_data_uri'] = null;
+            return $this->output($view, $data, $branding, $options);
+        }
+    }
+
+    private function output(string $view, array $data, array $branding, Options $options): string
+    {
         $pdf = new Dompdf($options);
-        $pdf->loadHtml(view('invoices.booking', ['invoice' => $data])->render(), 'UTF-8');
+        $pdf->loadHtml(view($view, ['invoice' => $data, 'branding' => $branding])->render(), 'UTF-8');
         $pdf->setPaper('A4');
         $pdf->render();
-
         return $pdf->output();
     }
 

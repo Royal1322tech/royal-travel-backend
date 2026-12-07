@@ -153,7 +153,7 @@ final class SellingPriceCancellationTest extends TestCase
         foreach (['50.00', '42.00', '8.00'] as $private) {
             $this->assertStringNotContainsString($private, $confirmation->getHtmlBody());
         }
-        $this->assertCount(1, $confirmation->getAttachments());
+        $this->assertCount(2, $confirmation->getAttachments());
         $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $id, 'state' => 'captured', 'amount' => 70]);
         $this->assertDatabaseHas('rt_loyalty_booking_awards', ['booking_id' => $id, 'booking_total' => 50, 'points' => 2]);
         // Royal's internal statement still states the agency purchase price.
