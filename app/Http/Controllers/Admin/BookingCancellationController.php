@@ -11,12 +11,24 @@ final class BookingCancellationController extends Controller {
  public function decide(Request $request, string $id, string $cancellation, BookingCancellationService $service)
  {
      $data = $request->validate([
-         'action' => 'required|in:approve,reject',
+         'action' => 'required|in:approve,reject,recheck',
          'reason' => 'required_if:action,reject|nullable|string|max:1000',
      ]);
-     $service->decideCancellation($id, $cancellation, (int) $request->user()->getAuthIdentifier(), $data['action'] === 'approve', $data['reason'] ?? null);
+     if ($data['action'] === 'recheck') {
+         $service->recheckCancellation($id, $cancellation, (int) $request->user()->getAuthIdentifier());
+     } else {
+         $service->decideCancellation($id, $cancellation, (int) $request->user()->getAuthIdentifier(), $data['action'] === 'approve', $data['reason'] ?? null);
+     }
 
-     return back()->with('notice', 'Cancellation decision recorded.');
+     $status = $service->latest($id)['status'];
+     $notice = match ($status) {
+         'awaiting_acceptance' => 'Cancellation terms changed. The customer needs to accept the updated terms.',
+         'pending_supplier' => 'Cancellation is awaiting confirmation.',
+         'manual_review' => 'Cancellation is still unconfirmed. Verify the outcome with the supplier before taking further action.',
+         default => 'Cancellation status: '.str_replace('_', ' ', $status).'.',
+     };
+
+     return back()->with('notice', $notice);
  }
 
  public function refund(Request $request, string $id, string $cancellation, BookingCancellationService $service)

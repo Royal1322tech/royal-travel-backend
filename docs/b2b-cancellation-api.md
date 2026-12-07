@@ -32,8 +32,11 @@ Include `accept_non_refundable` for `non_refundable` terms only. If a valid requ
 Submission/status fields:
 
 - `id`, `status`, `type`, `currency`, `created_at`, `completed_at`, `free_cancellation_until`.
-- `status` for new requests is `pending_admin`, `awaiting_acceptance`, `pending_supplier`, `rejected`, or `cancelled`. The admin approval event is audited separately when the request advances to supplier submission. Historical status values may still be returned.
-- `refund_status` is `pending`, `pending_review`, `not_required`, `full_approved`, `partial_approved`, `rejected`, `processing`, `completed`, `failed`, or a historical value.
+- `status` for new requests is `pending_admin`, `awaiting_acceptance`, `pending_supplier`, `manual_review`, `rejected`, or `cancelled`. The admin approval event is audited separately when the request advances to supplier submission. Historical status values may still be returned.
+- `refund_status` is `pending`, `pending_review`, `not_required`, `full_approved`, `partial_approved`, `rejected`, `processing`, `completed`, `failed`, or a historical value. A rejected cancellation has a null refund status. `not_required` means the supplier confirmed a zero refund.
 - `estimated_charge_cents`, `estimated_refund_cents`, `approved_refund_cents`, `settled_refund_cents` are nullable integers. `refund_cents` retains the historical value for old requests and is the approved amount on the reviewed workflow. `refund_destination` is `agency_wallet`.
 
-The invoice's original amount is unchanged. For cancelled invoices the separate `data.cancellation` object includes `agency_wallet_refund_status` and `agency_wallet_refund_cents` for the actual settled credit. Customer payout fields remain nullable. A missing amount must be shown as unavailable.
+- `next_action` is nullable. `royal_cancellation_review` means Royal must approve a request or resolve an unconfirmed dispatch. `accept_updated_terms` requires a new preview and acceptance. `royal_refund_review` means the company wallet refund needs Royal Finance review. `royal_refund_recovery` means a failed wallet settlement needs Royal Finance intervention.
+- Unconfirmed dispatches are polled automatically. After 15 minutes without a verified outcome, they move to `manual_review`. An authorized Royal admin can run a read-only supplier status check. Pending or ambiguous outcomes never cause automatic redispatch.
+
+The invoice's original issued amount is unchanged. For cancelled invoices, `data.cancellation` has `status`, `customer_cancellation_charge` and `customer_refund_amount`. Customer amounts are null until explicitly recorded. The authorized cancellation status and finance views provide agency wallet settlement details.

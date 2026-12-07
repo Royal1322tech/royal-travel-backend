@@ -11,7 +11,21 @@
         <button name="action" value="reject">Reject cancellation</button>
     </form>
 @endif
+@if($canCancel && $cr->sent_at !== null && in_array($cr->status, ['pending_supplier','manual_review'], true))
+    @if($cr->status === 'manual_review')
+        <p>The supplier outcome is unconfirmed. Check the supplier portal or contact supplier support, then recheck here. This action only checks status.</p>
+    @endif
+    <form method="POST" action="{{ route('admin.bookings.cancellation.decide', [$booking->id, $cr->id]) }}">
+        @csrf
+        <button name="action" value="recheck">Recheck cancellation status</button>
+    </form>
+@endif
 @if($canRefund && $cr->supplier_confirmed_at)
+    @if($cr->refund_status === 'pending_review')
+        <p>{{ $cr->supplier_refund_cents === null ? 'Verify the supplier refund before approving a wallet credit.' : 'Royal Finance approval is required before the company wallet is credited.' }}</p>
+    @elseif($cr->refund_status === 'failed')
+        <p>Review the wallet account and captured payment before retrying settlement.</p>
+    @endif
     <p>Supplier cancellation charge {{ $cr->supplier_charge_cents === null ? 'Awaiting verification' : $cr->supplier_currency.' '.number_format($cr->supplier_charge_cents / 100, 2) }}</p>
     <p>Supplier refund {{ $cr->supplier_refund_cents === null ? 'Awaiting verification' : $cr->supplier_currency.' '.number_format($cr->supplier_refund_cents / 100, 2) }}</p>
     <p>Approved agency wallet refund {{ $cr->approved_refund_cents === null ? '—' : number_format($cr->approved_refund_cents / 100, 2).' '.trim($cr->currency) }}</p>

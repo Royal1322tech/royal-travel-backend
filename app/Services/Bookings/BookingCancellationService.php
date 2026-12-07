@@ -109,6 +109,14 @@ final class BookingCancellationService
             'settled_refund_cents' => $request->settled_refund_cents
                 ?? ($request->workflow_version === null && $request->refund_status === 'completed' ? $request->refund_cents : null),
             'refund_destination' => 'agency_wallet',
+            'next_action' => match (true) {
+                $request->status === 'pending_admin' => 'royal_cancellation_review',
+                $request->status === 'awaiting_acceptance' => 'accept_updated_terms',
+                $request->status === 'manual_review' => 'royal_cancellation_review',
+                $request->refund_status === 'pending_review' => 'royal_refund_review',
+                $request->refund_status === 'failed' => 'royal_refund_recovery',
+                default => null,
+            },
         ];
     }
 
@@ -188,7 +196,7 @@ final class BookingCancellationService
             abort_unless($request->workflow_version !== null && $booking->status === 'confirmed'
                 && $request->sent_at === null && in_array($request->status, $approve ? ['pending_admin'] : ['pending_admin', 'awaiting_acceptance'], true), 409);
             if (!$approve) {
-                $this->update($id, ['status' => 'rejected', 'refund_status' => 'not_required', 'completed_at' => now()]);
+                $this->update($id, ['status' => 'rejected', 'refund_status' => null, 'completed_at' => now()]);
                 $this->activity->record($id, 'cancellation_rejected', $actor, $reason);
 
                 return false;
@@ -224,25 +232,13 @@ final class BookingCancellationService
                 $this->confirm($id, $data);
             } elseif (($response['status'] ?? null) === 'error'
                 && in_array($response['error'] ?? null, ['order_not_cancellable', 'sandbox_restriction'], true)) {
-                $order = $this->supplier->info($key);
-                if (($order['status'] ?? null) === 'cancelled') {
-                    $this->confirm($id, $order);
-
-                    return;
-                }
-                if (!in_array($order['status'] ?? null, ['completed', 'rejected'], true)) {
-                    return;
-                }
                 DB::transaction(function () use ($id, $response): void {
-                    $request = $this->locked($id);
-                    if ($request->status === 'pending_supplier' && !$request->supplier_confirmed_at) {
-                        $this->update($id, [
-                            'status' => 'rejected', 'refund_status' => 'not_required', 'completed_at' => now(),
-                            'supplier_result' => json_encode(['error' => $response['error']], JSON_THROW_ON_ERROR),
-                        ]);
-                        $this->activity->record($id, 'cancellation_rejected');
+                    if ($this->locked($id)->status === 'pending_supplier') {
+                        $this->update($id, ['supplier_result' => json_encode(['error' => $response['error']], JSON_THROW_ON_ERROR)]);
+                        $this->activity->record($id, 'supplier_response_pending', details: ['error' => $response['error']]);
                     }
                 });
+                $this->reconcile(DB::table('rt_cancellation_requests')->where('id', $id)->firstOrFail());
             } else {
                 DB::transaction(function () use ($id, $response): void {
                     $request = $this->locked($id);
@@ -260,13 +256,13 @@ final class BookingCancellationService
         }
     }
 
-    public function confirm(string $id, array $data): void
+    public function confirm(string $id, array $data, ?int $actor = null): void
     {
-        DB::transaction(function () use ($id, $data): void {
+        DB::transaction(function () use ($id, $data, $actor): void {
             $bookingId = DB::table('rt_cancellation_requests')->where('id', $id)->value('booking_id');
             $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->firstOrFail();
             $request = $this->locked($id, $bookingId);
-            if ($request->supplier_confirmed_at || $request->status !== 'pending_supplier') {
+            if ($request->supplier_confirmed_at || !in_array($request->status, ['pending_supplier', 'manual_review'], true)) {
                 return;
             }
             abort_unless(in_array($booking->status, ['confirmed', 'cancelled'], true), 409);
@@ -284,10 +280,10 @@ final class BookingCancellationService
                 'supplier_result' => json_encode(array_intersect_key($data, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])), JSON_THROW_ON_ERROR),
                 'refund_status' => $refund === 0 ? 'not_required' : 'pending_review',
             ]);
-            $this->activity->record($id, 'cancelled', details: [
+            $this->activity->record($id, 'cancelled', $actor, details: [
                 'supplier_response' => array_intersect_key($data, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])),
             ]);
-            if ($refund === 0) {
+            if ($refund === 0 && (json_decode($request->royal_policy_snapshot ?? 'null', true)['type'] ?? null) === 'non_refundable') {
                 $this->activity->record($id, 'non_refundable');
             }
         });
@@ -306,8 +302,10 @@ final class BookingCancellationService
             abort_unless($booking->status === 'cancelled' && $locked->supplier_confirmed_at
                 && in_array($locked->refund_status, ['pending', 'manual_review', 'pending_review'], true), 409);
             $currency = trim($booking->currency);
-            $charge = RoyalCancellationPolicy::money($order['amount_payable'] ?? null, $currency);
-            $refund = RoyalCancellationPolicy::money($order['amount_refunded'] ?? null, $currency);
+            $charge = RoyalCancellationPolicy::money($order['amount_payable'] ?? null, $currency)
+                ?? ($locked->supplier_currency === $currency ? $locked->supplier_charge_cents : null);
+            $refund = RoyalCancellationPolicy::money($order['amount_refunded'] ?? null, $currency)
+                ?? ($locked->supplier_currency === $currency ? $locked->supplier_refund_cents : null);
             $this->update($id, [
                 'supplier_charge_cents' => $charge, 'supplier_refund_cents' => $refund,
                 'supplier_currency' => $charge !== null || $refund !== null ? $currency : null,
@@ -315,7 +313,7 @@ final class BookingCancellationService
                 'supplier_result' => json_encode(array_intersect_key($order, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])), JSON_THROW_ON_ERROR),
             ]);
             $this->activity->record($id, 'supplier_amounts_verified', $actor, details: ['charge_cents' => $charge, 'refund_cents' => $refund, 'currency' => $currency]);
-            if ($refund === 0) {
+            if ($refund === 0 && (json_decode($locked->royal_policy_snapshot ?? 'null', true)['type'] ?? null) === 'non_refundable') {
                 $this->activity->record($id, 'non_refundable');
             }
         });
@@ -386,6 +384,9 @@ final class BookingCancellationService
                 if ($request->workflow_version === null || $request->refund_status !== 'processing') {
                     return;
                 }
+                if ($request->supplier_refund_cents <= 0 || $request->supplier_currency !== trim($booking->currency)) {
+                    throw new \LogicException('Verified supplier refund is required.');
+                }
                 $this->wallet->refund($booking, $request);
                 $this->update($id, [
                     'refund_status' => 'completed', 'settled_refund_cents' => $request->approved_refund_cents,
@@ -403,18 +404,79 @@ final class BookingCancellationService
         }
     }
 
-    public function reconcile(object $request): void
+    public function recheckCancellation(string $bookingId, string $id, int $actor): void
+    {
+        $request = DB::table('rt_cancellation_requests')->where('id', $id)->where('booking_id', $bookingId)->firstOrFail();
+        abort_unless($request->workflow_version !== null && $request->sent_at !== null
+            && in_array($request->status, ['pending_supplier', 'manual_review'], true), 409);
+
+        try {
+            $this->reconcile($request, $actor);
+        } catch (Throwable $error) {
+            Log::warning('Cancellation status recheck deferred.', ['request_id' => $id, 'error_type' => get_class($error)]);
+            abort(503, 'Cancellation status could not be verified. Try the status check again later.');
+        }
+    }
+
+    public function reconcile(object $request, ?int $actor = null): void
     {
         if ($request->supplier_confirmed_at) {
             $this->settle($request->id);
 
             return;
         }
-
-        $order = $this->supplier->info($this->supplier->partner($request->booking_id));
-        if (($order['status'] ?? null) === 'cancelled') {
-            $this->confirm($request->id, $order);
+        if (!in_array($request->status, ['pending_supplier', 'manual_review'], true) || $request->sent_at === null) {
+            return;
         }
+
+        try {
+            $order = $this->supplier->info($this->supplier->partner($request->booking_id));
+        } catch (Throwable $error) {
+            $this->recordUnresolvedCheck($request->id, $actor, 'lookup_failed');
+            throw $error;
+        }
+
+        $status = $order['status'] ?? null;
+        if ($status === 'cancelled') {
+            $this->confirm($request->id, $order, $actor);
+
+            return;
+        }
+
+        $result = json_decode($request->supplier_result ?? 'null', true);
+        $definitiveRejection = $status === 'rejected' || ($status === 'completed'
+            && in_array($result['error'] ?? null, ['order_not_cancellable', 'sandbox_restriction'], true));
+        if (!$definitiveRejection) {
+            $this->recordUnresolvedCheck($request->id, $actor, 'cancellation_unconfirmed');
+
+            return;
+        }
+
+        DB::transaction(function () use ($request, $actor, $status): void {
+            $locked = $this->locked($request->id);
+            if (!$locked->supplier_confirmed_at && in_array($locked->status, ['pending_supplier', 'manual_review'], true)) {
+                $this->update($request->id, ['status' => 'rejected', 'refund_status' => null, 'completed_at' => now()]);
+                $this->activity->record($request->id, 'cancellation_rejected', $actor, details: ['supplier_status' => $status]);
+            }
+        });
+    }
+
+    private function recordUnresolvedCheck(string $id, ?int $actor, string $reason): void
+    {
+        DB::transaction(function () use ($id, $actor, $reason): void {
+            $request = $this->locked($id);
+            if (!in_array($request->status, ['pending_supplier', 'manual_review'], true) || $request->supplier_confirmed_at) {
+                return;
+            }
+
+            // An unconfirmed dispatch may already have reached the supplier. Recheck only.
+            if ($request->status === 'pending_supplier' && \Illuminate\Support\Carbon::parse($request->sent_at)->lte(now()->subMinutes(15))) {
+                $this->update($id, ['status' => 'manual_review']);
+                $this->activity->record($id, 'supplier_confirmation_review', $actor, details: ['reason' => $reason]);
+            } elseif ($actor !== null) {
+                $this->activity->record($id, 'supplier_confirmation_rechecked', $actor, details: ['reason' => $reason]);
+            }
+        });
     }
 
     private function locked(string $id, ?string $bookingId = null): object

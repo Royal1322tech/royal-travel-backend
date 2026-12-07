@@ -8,6 +8,7 @@
 <div class="ar ard">
 <a class="ard-back" href="{{ route('admin.account-review.index') }}">← Account Review</a>
 <header class="ard-header"><div><div class="ard-kicker">Account review details</div><h1>{{ $booking->booking_no }}</h1><div class="ard-muted">Reservation and financial overview</div></div></header>
+@if(session('notice'))<p class="ard-note" role="status">{{ session('notice') }}</p>@endif
 <div class="ard-grid">
 <section class="ar-panel"><h2><span class="ard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/></svg></span>Booking details</h2><dl>
 @foreach(['company'=>'Company','channel'=>'Channel','hotel'=>'Hotel','rooms_count'=>'Rooms','check_in'=>'Check-in','check_out'=>'Check-out','status'=>'Royal status','created_at'=>'Created','updated_at'=>'Royal last updated'] as $key=>$label)
