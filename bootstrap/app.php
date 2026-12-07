@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
+
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api_v1.php',
@@ -30,13 +31,28 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->group(base_path('routes/b2b.php'));
         },
     )
+
+    // B2B Website & Application Real-Time Broadcasting
+    ->withBroadcasting(
+        __DIR__.'/../routes/channels.php',
+        [
+            'prefix' => 'api/v1',
+            'middleware' => [
+                'api',
+                'auth:sanctum',
+            ],
+        ]
+    )
+
     ->withMiddleware(function (Middleware $middleware): void {
+
         $middleware->trustProxies(
-            at: array_filter(explode(',', env('TRUSTED_PROXIES', '172.16.1.0/24')))
+            at: array_filter(
+                explode(',', env('TRUSTED_PROXIES', '172.16.1.0/24'))
+            )
         );
 
-
-        // Separate session cookie for the Company Portal; must run before StartSession.
+        // Separate session cookie for the Company Portal
         $middleware->web(prepend: [
             \App\Http\Middleware\UseCompanyPortalSessionCookie::class,
         ]);
@@ -59,9 +75,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->redirectUsersTo(function ($request) {
+
             if ($request->is('admin/*')) {
                 return route('admin.dashboard');
             }
+
             return '/';
         });
 
@@ -79,10 +97,17 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
     })
+
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is(
-            'api/v1/b2b/auth/forgot-password',
-            'api/v1/b2b/auth/reset-password',
-        ) || $request->expectsJson());
+
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request) => $request->is(
+                'api/v1/b2b/auth/forgot-password',
+                'api/v1/b2b/auth/reset-password',
+                'api/v1/broadcasting/auth',
+            ) || $request->expectsJson()
+        );
+
     })
+
     ->create();

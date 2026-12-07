@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\B2B\Hotels\HotelSearchController as B2BHotelSear
 use App\Http\Controllers\Api\V1\B2C\Hotels\HotelSearchController as B2CHotelSearchController;
 use App\Http\Controllers\Api\V1\B2B\Hotels\HotelRoomsApiController;
 use App\Http\Controllers\Api\V1\B2B\Bookings\BookingDraftController;
+use App\Http\Controllers\Api\V1\B2B\B2BNotificationController;
 
 /*
 |--------------------------------------------------------------------------
@@ -394,3 +395,43 @@ require __DIR__.'/invoice_api.php';
 
 Route::post('contact-enquiries', [\App\Http\Controllers\Api\V1\ContactEnquiryController::class, 'store'])
     ->middleware('throttle:contact-enquiries')->name('api.v1.contact-enquiries.store');
+
+
+/*
+|--------------------------------------------------------------------------
+| B2B Website & Application Notifications
+|--------------------------------------------------------------------------
+*/
+
+Route::prefix('b2b/notifications')
+    ->name('api.v1.b2b.notifications.')
+    ->middleware('auth:sanctum')
+    ->group(function (): void {
+        Route::get('/', [B2BNotificationController::class, 'index'])
+            ->name('index');
+
+        Route::get('/unread-count', [B2BNotificationController::class, 'unreadCount'])
+            ->name('unread-count');
+
+        Route::patch('/read-all', [B2BNotificationController::class, 'markAllAsRead'])
+            ->name('read-all');
+
+        Route::patch('/{id}/read', [B2BNotificationController::class, 'markAsRead'])
+            ->whereUuid('id')
+            ->name('read');
+
+        Route::delete('/{id}', [B2BNotificationController::class, 'destroy'])
+            ->whereUuid('id')
+            ->name('destroy');
+    });
+
+
+Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
+    ->middleware(['auth:sanctum','b2b.api.permission:hotels.view','throttle:60,1'])
+    ->group(function () {
+        $controller = \App\Http\Controllers\Api\V1\B2B\Hotels\HotelFavoriteController::class;
+        Route::get('/', [$controller,'index'])->name('index');
+        Route::post('/', [$controller,'store'])->name('store');
+        Route::get('/check', [$controller,'check'])->name('check');
+        Route::delete('/{hid}', [$controller,'destroy'])->whereNumber('hid')->name('destroy');
+    });

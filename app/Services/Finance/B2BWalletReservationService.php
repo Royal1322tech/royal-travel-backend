@@ -133,6 +133,7 @@ final class B2BWalletReservationService
                 'actor_id' => (int) DB::table('rt_orders')->where('id', $booking->order_id)->value('created_by'),
                 'created_at' => now(),
             ]);
+            \App\Services\Notifications\BusinessNotificationService::finance($companyId, 'wallet_booking_capture', $amountCents, $reference, $bookingId);
             return $this->result('captured', $bookingId, $amountCents, false);
         }, 3);
     }

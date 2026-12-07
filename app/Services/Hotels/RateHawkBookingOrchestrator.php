@@ -176,6 +176,7 @@ final class RateHawkBookingOrchestrator
             if ($held) {
                 $this->wallet->release($bookingId);
             }
+            \App\Services\Notifications\BusinessNotificationService::booking($booking, 'failed');
             return ['booking_id' => $bookingId, 'status' => 'failed', 'funds_released' => $held];
         });
     }
@@ -226,6 +227,7 @@ final class RateHawkBookingOrchestrator
                 $locked->state = 'confirmed';
                 $locked->finished_at = now();
                 $locked->save();
+                \App\Services\Notifications\BusinessNotificationService::booking($booking, 'confirmed');
 
                 DB::afterCommit(function () use ($bookingId): void {
                     try {

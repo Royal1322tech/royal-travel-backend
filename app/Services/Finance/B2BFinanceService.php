@@ -90,6 +90,7 @@ if (
                 'used_after_cents'=>$used,'frozen_after'=>$frozen,'reference'=>$reference,
                 'reason'=>$data['reason'],'actor_id'=>$actorId,'created_at'=>now()
             ]);
+            \App\Services\Notifications\BusinessNotificationService::finance($companyId, $data['type'], $amount === null ? null : (int) $amount, (string) $reference);
         }, 3);
     }
 }

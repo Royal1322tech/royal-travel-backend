@@ -334,6 +334,7 @@ final class HotelRoomsApiController extends Controller
         return response()->json([
             'hotel_hid' => $hid,
             'hotel' => [
+                'is_favorite' => app(\App\Services\Hotels\B2BHotelFavoriteService::class)->query($request)->where('hid', $hid)->exists(),
                 'latitude' => RateHawkPublicHotelProjector::coordinate($cachedContent['latitude'] ?? null, 90.0),
                 'longitude' => RateHawkPublicHotelProjector::coordinate($cachedContent['longitude'] ?? null, 180.0),
             ],

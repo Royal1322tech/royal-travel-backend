@@ -44,6 +44,9 @@ final class HotelSearchController extends Controller
                 : 500,
         };
 
-        return response()->json($result, $status);
+        if (($result['success'] ?? false) === true) {
+            $result['data']['hotels'] = app(\App\Services\Hotels\B2BHotelFavoriteService::class)->flags($request, $result['data']['hotels']);
+        }
+        return response()->json($result, $status)->header('Cache-Control', 'private, no-store');
     }
 }

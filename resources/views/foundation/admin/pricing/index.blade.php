@@ -182,7 +182,18 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
                                 </div>
                                 <div class="min-w-0">
                                     <p class="font-semibold text-[#02143C]">{{ $company->display_name ?: $company->legal_name }}</p>
-                                    <p class="mt-1 text-xs capitalize text-slate-400">{{ $company->status }}</p>
+                                    <div class="mt-1 flex flex-wrap items-center gap-2">
+                                        <span class="text-xs capitalize text-slate-400">{{ $company->status }}</span>
+                                        @if ($company->is_personal_account === true)
+                                            <span class="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                    <circle cx="12" cy="8" r="4"/>
+                                                    <path d="M4 21v-2a8 8 0 0 1 16 0v2"/>
+                                                </svg>
+                                                Personal Account
+                                            </span>
+                                        @endif
+                                    </div>
                                 </div>
                             </div>
                         </td>

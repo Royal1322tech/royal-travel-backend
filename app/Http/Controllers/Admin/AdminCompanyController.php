@@ -26,6 +26,7 @@ public function index(Request $request): View
 {
     $search = trim((string) $request->query('search', ''));
     $status = (string) $request->query('status', '');
+    $personalAccount = $request->query('is_personal_account', '');
 
     $allowedStatuses = [
         'pending',
@@ -35,6 +36,8 @@ public function index(Request $request): View
     ];
 
     $companies = Company::query()
+
+        // Search filter
         ->when($search !== '', function ($query) use ($search) {
             $query->where(function ($q) use ($search) {
                 $q->where('legal_name', 'ilike', '%' . $search . '%')
@@ -42,10 +45,31 @@ public function index(Request $request): View
                     ->orWhere('registration_no', 'ilike', '%' . $search . '%');
             });
         })
+
+        // Company status filter
         ->when(
             in_array($status, $allowedStatuses, true),
             fn ($query) => $query->where('status', $status)
         )
+
+        // Personal account filter
+        ->when(
+            $personalAccount === '1',
+            fn ($query) => $query->where('is_personal_account', true)
+        )
+
+        // Non-personal account filter
+        ->when(
+            $personalAccount === '0',
+            fn ($query) => $query->where('is_personal_account', false)
+        )
+
+        // Unspecified account filter
+        ->when(
+            $personalAccount === 'null',
+            fn ($query) => $query->whereNull('is_personal_account')
+        )
+
         ->orderByDesc('created_at')
         ->paginate(15)
         ->withQueryString();
@@ -58,6 +82,7 @@ public function index(Request $request): View
         'companies',
         'search',
         'status',
+        'personalAccount',
         'pendingCount'
     ));
 }

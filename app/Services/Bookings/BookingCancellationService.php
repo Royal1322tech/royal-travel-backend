@@ -298,6 +298,7 @@ final class BookingCancellationService
             $this->activity->record($id, 'cancelled', $actor, details: [
                 'supplier_response' => array_intersect_key($data, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])),
             ]);
+            \App\Services\Notifications\BusinessNotificationService::booking($booking, 'cancelled');
             if ($automatic) {
                 $this->activity->record($id, 'full_refund_auto_approved', details: ['approved_cents' => $paid, 'rule' => 'free_cancellation']);
             } elseif ($refundStatus === 'not_required') {
@@ -425,6 +426,10 @@ final class BookingCancellationService
                     'refund_settled_at' => now(),
                 ]);
                 $this->activity->record($id, 'refund_completed');
+                \App\Services\Notifications\BusinessNotificationService::booking($booking, 'refunded', $id, (int) $request->approved_refund_cents);
+                if ($booking->channel === 'b2b' && $booking->company_id) {
+                    \App\Services\Notifications\BusinessNotificationService::finance((string) $booking->company_id, 'wallet_refund', (int) $request->approved_refund_cents, 'refund:'.$id, $bookingId);
+                }
                 // The single customer outcome email is queued only after the wallet credit commits.
                 $this->activity->outcome($id, 'cancelled_refunded');
             });

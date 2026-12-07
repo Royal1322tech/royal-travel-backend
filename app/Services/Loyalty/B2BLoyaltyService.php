@@ -96,5 +96,8 @@ final class B2BLoyaltyService
             'actor_user_id' => $actorId, 'entry_type' => $type, 'points' => $points,
             'balance_bucket' => $bucket, 'dedupe_key' => $key, 'note' => $note, 'created_at' => now(),
         ]);
+        if ($type !== 'booking_release' || $bucket === 'available') {
+            \App\Services\Notifications\BusinessNotificationService::loyalty($companyId, $bookingId, $type, $points, $key);
+        }
     }
 }

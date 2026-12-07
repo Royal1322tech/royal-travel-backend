@@ -15,6 +15,7 @@ class Company extends RoyalModel
         return [
             'created_at' => 'datetime',
             'updated_at' => 'datetime',
+             'is_personal_account' => 'boolean',
         ];
     }
 
