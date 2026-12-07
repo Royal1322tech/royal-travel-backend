@@ -19,12 +19,12 @@ final class CancellationActivity
         'terms_changed' => 'Cancellation terms changed',
         'cancelled' => 'Booking cancellation confirmed',
         'non_refundable' => 'Non-refundable cancellation',
-        'partial_refund_approved' => 'Partial agency wallet refund approved',
-        'full_refund_approved' => 'Full agency wallet refund approved',
-        'refund_rejected' => 'Agency wallet refund rejected',
-        'refund_processing' => 'Agency wallet refund processing',
-        'refund_completed' => 'Agency wallet refund completed',
-        'refund_failed' => 'Agency wallet refund failed',
+        'partial_refund_approved' => 'Partial refund approved',
+        'full_refund_approved' => 'Full refund approved',
+        'refund_rejected' => 'Refund rejected',
+        'refund_processing' => 'Refund processing',
+        'refund_completed' => 'Refund completed',
+        'refund_failed' => 'Refund failed',
     ];
 
     /** Record audit and mail outbox together with the locked request's state change. */
@@ -50,10 +50,8 @@ final class CancellationActivity
                 'reference' => $booking->booking_no, 'hotel' => $hotel,
                 'check_in' => $stay?->check_in, 'check_out' => $stay?->check_out,
                 'deadline' => $snapshot['free_cancellation_until'] ?? null,
-                'status' => $request->status, 'refund_status' => $request->refund_status,
-                'paid' => $request->paid_cents, 'charge' => $snapshot['estimated_cancellation_charge_cents'] ?? null,
-                'approved' => $request->approved_refund_cents, 'settled' => $request->settled_refund_cents,
-                'currency' => trim($request->currency ?? ''),
+                'status' => $request->status,
+                'customer_cancellation_charge' => null, 'customer_refund_amount' => null,
             ];
         }
         DB::table('rt_cancellation_events')->insert([
@@ -67,6 +65,10 @@ final class CancellationActivity
 
     public function deliverPending(int $limit): void
     {
+        DB::table('rt_cancellation_events')->where('mail_state', 'sending')
+            ->where('updated_at', '<', now()->subMinutes(15))
+            ->update(['mail_state' => 'review', 'updated_at' => now()]);
+
         $ids = DB::table('rt_cancellation_events')->where('mail_state', 'pending')
             ->where('updated_at', '<=', now()->subMinute())->orderBy('updated_at')->orderBy('id')->limit($limit)->pluck('id');
         foreach ($ids as $id) {
@@ -98,6 +100,15 @@ final class CancellationActivity
         try {
             $row = DB::table('rt_cancellation_events')->where('id', $id)->first();
             $fields = json_decode($row->details, true, flags: JSON_THROW_ON_ERROR)['mail'];
+            // Validate pricing at render time for events queued before this privacy fix.
+            $invoice = DB::table('rt_cancellation_requests as c')
+                ->join('rt_bookings as b', 'b.id', '=', 'c.booking_id')
+                ->join('rt_invoices as i', fn ($query) => $query->on('i.order_id', '=', 'b.order_id')->on('i.company_id', '=', 'b.company_id'))
+                ->whereRaw("i.invoice_no = concat('INV-', b.booking_no)")
+                ->where('c.id', $row->request_id)->where('i.status', 'issued')->whereNotNull('i.issued_at')
+                ->first(['i.total', 'i.currency']);
+            $fields['customer_total'] = $invoice ? bcadd((string) $invoice->total, '0', 2) : null;
+            $fields['currency'] = $invoice ? trim($invoice->currency) : null;
             $recipient = Crypt::decryptString($row->recipient_encrypted);
             $label = self::MAIL_LABELS[$row->event];
             $body = view('emails.cancellation-status', compact('fields', 'label'))->render();

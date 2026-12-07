@@ -44,3 +44,9 @@
 - Local fix based on main through PR #41. Removed agency wallet refund status and settled cents from the invoice payload and shared PDF template. Customer cancellation charge and refund remain nullable and are shown only when explicitly supplied. Original invoice totals and authorized booking and finance views are preserved.
 - PASS on isolated PostgreSQL with mocked supplier and mail: 36 tests, 569 assertions. Extracted text from eight generated PDFs, including the actual captured confirmation attachment and API download. Their text matched. Cancelled PDFs were identical across pending, approved and settled agency wallet refunds, and explicit zero and positive customer amounts rendered correctly.
 - No migration, environment change or frontend deployment required. Backend release awaits approval.
+
+## B2B cancellation recovery and financial visibility
+
+- Based on main through PR #43. Read-only Staging checks confirmed two non-refundable requests awaiting Royal approval and two supplier-confirmed free cancellations with positive supplier amounts awaiting Finance approval. Cron was running. No exact USD 150/120 record was located.
+- Added safe recovery for ambiguous supplier dispatches, durable supplier denial handling, independent approved-refund scheduling, clearer authorized finance views and customer status guidance. Customer notices now use issued selling totals and exclude agency-only amounts, including on retries of previously queued messages. PR #42 invoice privacy remains in place.
+- PASS on isolated PostgreSQL with mocked Sandbox and mail: 16 focused tests / 429 assertions, plus two-worker execution and loyalty verification (1 test / 45 assertions). No migration, Staging data modification, or external test email. Approved for backend-only Staging release through the existing pipeline.

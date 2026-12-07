@@ -49,7 +49,10 @@
                         <div><dt>Supplier attempt</dt><dd>{{ $b->supplier_state??'Unknown' }}</dd></div>
                         <div><dt>Cancellation source</dt><dd>{{ $b->cancellation_source??'' }}</dd></div>
                         <div><dt>Created</dt><dd>{{ $b->created_at }}</dd></div>
-                        @if($finance)<div><dt>Requested refund</dt><dd>{{ $b->refund_cents === null ? '—' : number_format($b->refund_cents/100,2).' USD' }}</dd></div>@endif
+                        @if($finance)
+                            @php($walletRefund = $b->settled_refund_cents ?? $b->approved_refund_cents ?? $b->refund_cents)
+                            <div><dt>Agency wallet refund</dt><dd>{{ $walletRefund === null ? '—' : number_format($walletRefund / 100, 2).' '.trim($b->refund_currency) }}</dd></div>
+                        @endif
                     </dl></td></tr>
                 @empty
                     <tr><td colspan="6">No bookings found.</td></tr>

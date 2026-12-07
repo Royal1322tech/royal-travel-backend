@@ -273,7 +273,20 @@
         @foreach(['approved_refund_cents' => 'Approved agency wallet refund', 'settled_refund_cents' => 'Settled agency wallet refund'] as $key => $label)
             @if($cancellation[$key] !== null)<p>{{ $label }} · {{ $cancellation['currency'] }} {{ number_format($cancellation[$key] / 100, 2) }}</p>@endif
         @endforeach
-        @if($cancellation['status'] === 'awaiting_acceptance')<p>Review and accept the current terms to continue.</p>@endif
+        @switch($cancellation['next_action'])
+            @case('accept_updated_terms')
+                <p>Review and accept the current terms to continue.</p>
+                @break
+            @case('royal_cancellation_review')
+                <p>Royal is reviewing your cancellation. The booking stays active until cancellation is confirmed.</p>
+                @break
+            @case('royal_refund_review')
+                <p>Royal is reviewing the agency wallet refund.</p>
+                @break
+            @case('royal_refund_recovery')
+                <p>Royal needs to review the agency wallet settlement before it can be retried.</p>
+                @break
+        @endswitch
     @endif
     @if($canCancelBooking && $booking->status === 'confirmed' && (!$cancellation || $cancellation['status'] === 'awaiting_acceptance'))
         <form method="POST" action="{{ route('company-portal.bookings.cancellation-preview', $booking->id) }}">

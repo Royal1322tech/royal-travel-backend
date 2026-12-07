@@ -30,11 +30,14 @@ final class ReconcileBookingCancellations extends Command
             return $activity->retryReviewed($id) ? self::SUCCESS : self::FAILURE;
         }
         $limit = max(1, min(100, (int) $this->option('limit')));
-        $requests = DB::table('rt_cancellation_requests')->where(function ($query): void {
-            $query->where(fn ($pending) => $pending->where('status', 'pending_supplier')->where('sent_at', '<', now()->subMinutes(2)))
-                ->orWhere(fn ($approved) => $approved->whereNotNull('workflow_version')->whereNotNull('supplier_confirmed_at')
-                    ->whereIn('refund_status', ['full_approved', 'partial_approved', 'processing']));
-        })->orderBy('created_at')->limit($limit)->get();
+        $approved = DB::table('rt_cancellation_requests')->whereNotNull('workflow_version')
+            ->whereNotNull('supplier_confirmed_at')
+            ->whereIn('refund_status', ['full_approved', 'partial_approved', 'processing'])
+            ->orderBy('refund_approved_at')->orderBy('id')->limit($limit)->get();
+        $pending = DB::table('rt_cancellation_requests')->where('status', 'pending_supplier')
+            ->where('sent_at', '<', now()->subMinutes(2))
+            ->orderBy('sent_at')->orderBy('id')->limit($limit)->get();
+        $requests = $approved->concat($pending);
         $failed = false;
         foreach ($requests as $request) {
             try {
