@@ -75,7 +75,7 @@ final class HotelCommissionPipelineTest extends TestCase
         $this->pricing->quoteUsd('100.00', 'b2b', $c);
     }
 
-    public function test_missing_royal_or_company_policy_is_explicit(): void
+    public function test_royal_policy_is_required_and_company_policy_is_optional(): void
     {
         $onlyCompany = $this->company();
         $this->pricing->saveRule('company_b2b', $onlyCompany, '5', '0');
@@ -88,8 +88,14 @@ final class HotelCommissionPipelineTest extends TestCase
 
         $onlyRoyal = $this->company();
         $this->pricing->saveRule('royal_b2b', $onlyRoyal, '10', '0');
-        $this->expectException(PricingNotConfiguredException::class);
-        $this->pricing->quoteUsd('100.00', 'b2b', $onlyRoyal);
+        $quote = $this->pricing->quoteUsd('100.00', 'b2b', $onlyRoyal);
+        $this->assertSame('110.00', $quote['company_buy_price']);
+        $this->assertSame('110.00', $quote['selling_price']);
+        $this->assertNull($quote['company_policy_id']);
+        $this->assertNotEmpty($quote['royal_policy_id']);
+
+        $public = app(HotelCurrencyQuoteService::class)->quoteVerifiedUsd('100.00', 'b2b', 'USD', $onlyRoyal);
+        $this->assertSame(['currency' => 'USD', 'customer_selling_price' => '110.00', 'agency_purchase_price' => '110.00'], $public);
     }
 
     public function test_latest_active_version_is_used_and_stale_updates_are_refused(): void
