@@ -64,3 +64,29 @@ Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verif
 Schedule::command('bookings:deliver-pending-invoices')->everyMinute()->withoutOverlapping(15);
 
 Schedule::command('auth:clear-resets b2b_recovery')->daily()->withoutOverlapping();
+
+Artisan::command('bookings:follow-up-special-requests {--retry=} {--verified-not-delivered}', function () {
+    $service = app(\App\Services\Bookings\BookingSpecialRequests::class);
+    if (($id = $this->option('retry')) !== null) {
+        if (!\Illuminate\Support\Str::isUuid($id) || !$this->option('verified-not-delivered')) {
+            $this->error('Verify non-delivery before retrying an ambiguous mail result.');
+            return 1;
+        }
+        return $service->retryReviewed($id) ? 0 : 1;
+    }
+    $service->recoverAndNotify();
+})->purpose('Recover new special request follow-ups and notify Royal Operations');
+Schedule::command('bookings:follow-up-special-requests')->everyMinute()->withoutOverlapping(15);
+
+Artisan::command('contact-enquiries:notify {--retry=} {--verified-not-delivered}', function () {
+    $service = app(\App\Services\Contact\ContactEnquiries::class);
+    if (($id = $this->option('retry')) !== null) {
+        if (!\Illuminate\Support\Str::isUuid($id) || !$this->option('verified-not-delivered')) {
+            $this->error('Verify non-delivery before retrying an ambiguous notification.');
+            return 1;
+        }
+        return $service->retryReviewed($id) ? 0 : 1;
+    }
+    $service->deliverPending();
+})->purpose('Deliver stored Royal contact enquiry notifications');
+Schedule::command('contact-enquiries:notify')->everyMinute()->withoutOverlapping(15);

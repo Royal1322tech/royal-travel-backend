@@ -11,6 +11,7 @@
 
             ['Account Review', 'admin.account-review.index', 'account_review.view', 'account-review', 'clipboard'],
 
+            ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],
             ['Support Tickets', 'admin.support.index', 'bookings.view', 'support-tickets', 'headset'],
 
             ['Hotel Search', 'admin.hotels.index', 'hotels.view', 'hotels', 'hotel'],

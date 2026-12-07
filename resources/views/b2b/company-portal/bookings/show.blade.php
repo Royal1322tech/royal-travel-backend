@@ -3,6 +3,8 @@
 @section('title', 'Booking Details')
 
 @section('content')
+@include('shared.booking-special-requests')
+
 
 <style>
 

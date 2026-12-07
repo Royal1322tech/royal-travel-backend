@@ -106,9 +106,16 @@ final class RateHawkBookingOrchestrator
         ?string $hotelComment = null,
         ?string $resaleAmount = null,
     ): array {
+        $special = app(\App\Services\Bookings\BookingSpecialRequests::class);
+        $supported = config('services.ratehawk.special_requests_enabled', true);
+        $hotelComment = $supported ? ($special->text($bookingId) ?? $hotelComment) : null;
         // Reject invalid local input before the irreversible supplier-send marker.
         $this->validateFinishInput($bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment, $resaleAmount);
-        $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
+        $attempt = DB::transaction(function () use ($bookingId, $special) {
+            $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
+            $special->submitted($bookingId);
+            return $attempt;
+        });
         try {
             $result = $this->rateHawk->startBooking(
                 (string) $attempt->request_key,
@@ -120,8 +127,22 @@ final class RateHawkBookingOrchestrator
                 $resaleAmount,
             );
         } catch (Throwable $e) {
+            try {
+                $special->followUp($bookingId);
+            } catch (Throwable $followUpError) {
+                \Illuminate\Support\Facades\Log::warning('Special request follow-up deferred.', ['booking_id' => $bookingId]);
+            }
             $this->recordError($attempt->id, $e);
             throw new RuntimeException('Booking finish outcome uncertain. Check status; never resubmit blindly.', 0, $e);
+        }
+        try {
+            if ($supported) {
+                $special->accepted($bookingId);
+            } else {
+                $special->followUp($bookingId, 'unsupported');
+            }
+        } catch (Throwable $error) {
+            \Illuminate\Support\Facades\Log::warning('Special request acceptance requires review.', ['booking_id' => $bookingId]);
         }
         return $result;
     }

@@ -13,6 +13,8 @@ final class B2BBookingDraftService
 {
     public function create(int $userId, string $companyId, array $data, string $idempotencyKey): array
     {
+        validator($data, ['special_requests' => ['nullable', 'string', 'max:256']])->validate();
+        $data['special_requests'] = trim($data['special_requests'] ?? '');
         // A customer is a beneficiary, never the authenticated employee.
         if (empty($data['customer_id']) === empty($data['customer'])) {
             throw ValidationException::withMessages(['customer_id' => 'Select an existing customer or provide a new customer.']);
@@ -115,6 +117,7 @@ final class B2BBookingDraftService
             'guests' => $data['guests'],
             'customer_id' => $data['customer_id'] ?? null,
             'customer' => $data['customer'] ?? null,
+            ...($data['special_requests'] === '' ? [] : ['special_requests' => $data['special_requests']]),
         ], JSON_THROW_ON_ERROR));
 
         return DB::transaction(function () use ($userId, $companyId, $data, $scope, $keyHash, $requestHash, $search, $price, $currency, $total, $offerRef, $rooms, $cost, $purchase, $supplierId, $review, $verifiedAt) {
@@ -170,6 +173,12 @@ final class B2BBookingDraftService
                 'supplier_id' => $supplierId, 'approved_total' => $total, 'selling_price_wallet' => true, 'version' => 1,
                 'created_at' => $now, 'updated_at' => $now,
             ]);
+            if ($data['special_requests'] !== '') {
+                DB::table('rt_special_requests')->insert([
+                    'booking_id' => $bookingId, 'request_text' => $data['special_requests'],
+                    'status' => 'saved', 'delivery_version' => 1,
+                ]);
+            }
             \App\Services\Bookings\RoyalCancellationPolicy::save($bookingId, $review['rate']);
             DB::table('rt_hotel_booking_details')->insert([
                 'booking_id' => $bookingId,

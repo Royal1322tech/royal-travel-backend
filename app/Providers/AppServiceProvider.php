@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
+        RateLimiter::for('contact-enquiries', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
         $this->configureB2BAuthRateLimits();
         Event::listen(Login::class, [EnsureCurrentB2BSession::class, 'stamp']);
     }

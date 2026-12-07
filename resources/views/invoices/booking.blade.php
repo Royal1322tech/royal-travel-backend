@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ $invoice['invoice_no'] }}</title><style>body{font-family:DejaVu Sans,sans-serif;font-size:12px;color:#182b45;margin:32px}h1{font-size:24px}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left}small{color:#555}</style></head><body>
-<h1>Royal Travel</h1><h2>Hotel booking invoice</h2><p>{{ $invoice['invoice_no'] }} · {{ $invoice['issued_at'] }}</p>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{{ $invoice['invoice_no'] }}</title><style>body{font-family:DejaVu Sans,sans-serif;font-size:11px;color:#182b45;margin:20px}h1{font-size:24px}table{width:100%;border-collapse:collapse}td,th{padding:7px;border-bottom:1px solid #ddd;text-align:left}tr{page-break-inside:avoid}thead{display:table-header-group}small{color:#555}</style></head><body>
+@include('invoices.branding')<h2>Hotel booking invoice</h2><p>{{ $invoice['invoice_no'] }} · {{ $invoice['issued_at'] }}</p>
 <table>@foreach(['booking_no'=>'Booking reference','booking_status'=>'Booking status','company_name'=>'Company','customer_name'=>'Customer','hotel_name'=>'Hotel','check_in'=>'Check-in','check_out'=>'Check-out','rooms_count'=>'Rooms','nights'=>'Nights'] as $key=>$label)<tr><th>{{ $label }}</th><td>{{ $invoice[$key] ?? 'Not recorded' }}</td></tr>@endforeach</table>
 @if(!empty($invoice['guests']))
 <h2>Guests</h2>

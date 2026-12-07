@@ -49,6 +49,7 @@ return [
     */
 
     'ratehawk' => [
+        'special_requests_enabled' => env('RATEHAWK_SPECIAL_REQUESTS_ENABLED', true),
         'environment' => env('RATEHAWK_ENV', 'sandbox'),
 
         'sandbox_url' => 'https://api-sandbox.ratehawk.com',

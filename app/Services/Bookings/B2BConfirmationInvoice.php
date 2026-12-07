@@ -96,6 +96,9 @@ final class B2BConfirmationInvoice
             }
             $pdf = $this->pdf->render($data);
             $filename = 'Invoice-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $data['invoice_no']) . '.pdf';
+            $voucherData = app(BookingVoucherService::class)->read($confirmed);
+            $voucherPdf = $this->pdf->renderDocument('invoices.voucher', $voucherData);
+            $voucherFilename = 'Voucher-' . preg_replace('/[^A-Za-z0-9_-]/', '_', $data['booking_no']) . '.pdf';
             $recipient = Crypt::decryptString($delivery->recipient_encrypted);
             $amount = e($data['currency'] . ' ' . $data['total']);
             $invoice = e($data['invoice_no']);
@@ -113,10 +116,11 @@ final class B2BConfirmationInvoice
             </table>
             HTML;
 
-            $sent = Mail::html($body, function ($message) use ($recipient, $data, $pdf, $filename, &$transportStarted) {
+            $sent = Mail::html($body, function ($message) use ($recipient, $data, $pdf, $filename, $voucherPdf, $voucherFilename, &$transportStarted) {
                 $message->to($recipient)
                     ->subject('Royal Travel booking confirmed - ' . $data['booking_no'])
-                    ->attachData($pdf, $filename, ['mime' => 'application/pdf']);
+                    ->attachData($pdf, $filename, ['mime' => 'application/pdf'])
+                    ->attachData($voucherPdf, $voucherFilename, ['mime' => 'application/pdf']);
                 $transportStarted = true;
             });
 
