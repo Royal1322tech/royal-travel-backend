@@ -3,12 +3,24 @@
     <h1>Royal Vacation</h1>
     <h2>{{ $label }}</h2>
     <p>Booking <strong>{{ $fields['reference'] }}</strong></p>
+    @php
+        $outcomeText = [
+            'cancelled_refunded' => 'Your booking has been cancelled.',
+            'cancelled_no_refund' => 'Your booking has been cancelled. Under the accepted non-refundable terms, no refund applies.',
+            'cancelled_refund_declined' => 'Your booking has been cancelled.',
+            'rejected' => 'Your cancellation request was declined. The booking remains confirmed.',
+        ][$fields['outcome'] ?? ''] ?? null;
+    @endphp
+    @if($outcomeText)<p>{{ $outcomeText }}</p>@endif
+    @if($fields['requires_acceptance'] ?? false)
+        <p>Open the booking, review the updated cancellation terms and accept them to proceed.</p>
+    @endif
     <dl>
         @foreach(['hotel'=>'Hotel','check_in'=>'Check-in','check_out'=>'Check-out','deadline'=>'Royal cancellation deadline (UTC)','status'=>'Cancellation status'] as $key => $title)
-            @if($fields[$key] !== null)<dt>{{ $title }}</dt><dd>{{ str_replace('_', ' ', $fields[$key]) }}</dd>@endif
+            @if(($fields[$key] ?? null) !== null)<dt>{{ $title }}</dt><dd>{{ str_replace('_', ' ', $fields[$key]) }}</dd>@endif
         @endforeach
-        @foreach(['customer_total'=>'Original booking total','customer_cancellation_charge'=>'Customer cancellation charge','customer_refund_amount'=>'Customer refund'] as $key => $title)
-            @if(($fields[$key] ?? null) !== null && $fields['currency'] !== null)
+        @foreach(['customer_total'=>'Booking total','customer_cancellation_charge'=>'Cancellation charge','customer_refund_amount'=>'Refund amount'] as $key => $title)
+            @if(($fields[$key] ?? null) !== null && ($fields['currency'] ?? null) !== null)
                 <dt>{{ $title }}</dt><dd>{{ $fields['currency'] }} {{ $fields[$key] }}</dd>
             @endif
         @endforeach

@@ -47,6 +47,8 @@ final class ReconcileBookingCancellations extends Command
                 Log::warning('Cancellation reconciliation deferred.', ['request_id' => $request->id, 'error_type' => get_class($error)]);
             }
         }
+        // Requests waiting on Royal for over 24 h are re-notified (at most daily) so none stay unnoticed.
+        $activity->remindStale($limit);
         $activity->deliverPending($limit);
 
         return $failed ? self::FAILURE : self::SUCCESS;

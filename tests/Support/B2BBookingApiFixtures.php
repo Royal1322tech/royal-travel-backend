@@ -173,13 +173,13 @@ trait B2BBookingApiFixtures
      * Scripted supplier: $script maps an API path suffix (form|finish|status) to a
      * list of responses (arrays) or Throwables, consumed in order. Records calls.
      */
-    protected function fakeSupplier(array $script): object
+    protected function fakeSupplier(array $script, int $orderId = 555001): object
     {
         $recorder = new class {
             public array $calls = [];
         };
         $client = Mockery::mock(RateHawkClient::class);
-        $client->shouldReceive('post')->andReturnUsing(function (string $path, array $payload, int $timeout = 30) use (&$script, $recorder) {
+        $client->shouldReceive('post')->andReturnUsing(function (string $path, array $payload, int $timeout = 30) use (&$script, $recorder, $orderId) {
             $kind = match (true) {
                 str_ends_with($path, '/booking/form/') => 'form',
                 str_ends_with($path, '/booking/finish/') => 'finish',
@@ -193,7 +193,7 @@ trait B2BBookingApiFixtures
             }
             if ($next === 'echo-form') {
                 return ['status' => 'ok', 'error' => null, 'data' => [
-                    'order_id' => 555001, 'partner_order_id' => $payload['partner_order_id'],
+                    'order_id' => $orderId, 'partner_order_id' => $payload['partner_order_id'],
                     'payment_types' => [['type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD', 'is_need_credit_card_data' => false]],
                     'is_gender_specification_required' => false,
                 ]];

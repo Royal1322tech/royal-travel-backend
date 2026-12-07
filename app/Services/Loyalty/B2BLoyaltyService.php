@@ -17,7 +17,7 @@ final class B2BLoyaltyService
         return ['pending' => (int) $totals->pending, 'available' => (int) $totals->available];
     }
 
-    // Points are calculated from the booking's server-approved total, never from a client-submitted price.
+    // Keep the original agency-purchase basis when a wallet also collects company markup.
     // A rule is currency-specific: 1% equivalent = 1 point per 100 currency units.
     public function earn(string $bookingId): string
     {
@@ -31,14 +31,21 @@ final class B2BLoyaltyService
                 ->where('enabled', true)->where('effective_from', '<=', $booking->confirmed_at)
                 ->whereNull('company_id')->first();
             if (!$rule) return 'no_active_rule';
+            $basis = $booking->approved_total;
+            if ($booking->selling_price_wallet) {
+                $basis = DB::table('rt_booking_price_snapshots')->where('booking_id', $bookingId)
+                    ->whereNotNull('approved_at')->orderBy('version')
+                    ->selectRaw('supplier_cost + admin_markup as purchase')->first()?->purchase;
+                if ($basis === null) return 'missing_purchase_price';
+            }
             // BCMath avoids floating-point monetary rounding. Floor fractional points.
-            $points = (int) bcdiv(bcmul((string) $booking->approved_total, (string) $rule->points_per_100, 6), '100', 0);
+            $points = (int) bcdiv(bcmul((string) $basis, (string) $rule->points_per_100, 6), '100', 0);
             if ($points <= 0) return 'zero_points';
             if ($points > 1000000000) return 'points_limit';
             $now = now();
             DB::table('rt_loyalty_booking_awards')->insert([
                 'booking_id' => $bookingId, 'company_id' => $booking->company_id, 'rule_id' => $rule->id,
-                'currency' => $booking->currency, 'booking_total' => $booking->approved_total,
+                'currency' => $booking->currency, 'booking_total' => $basis,
                 'points' => $points, 'state' => 'available', 'created_at' => $now, 'updated_at' => $now,
             ]);
             $this->entry($booking->company_id, $bookingId, null, 'booking_earn', $points, 'available', 'earn:'.$bookingId, 'Confirmed hotel booking');

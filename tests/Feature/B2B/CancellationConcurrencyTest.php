@@ -31,11 +31,13 @@ final class CancellationConcurrencyTest extends TestCase
         $this->setUpB2BFixtures();
         $this->travelTo(CarbonImmutable::parse('2026-12-06T12:00:00Z'));
         config(['mail.default' => 'array', 'mail.from.address' => 'qa@example.test', 'booking_mail.royal_inbox' => 'accounting@example.test']);
+        DB::table('rt_loyalty_rules')->whereNull('company_id')->where('currency', 'USD')
+            ->update(['effective_from' => now()->subDay()]);
         $company = $this->company();
         [$actor, $token] = $this->member($company, 'company_admin');
         $booking = $this->createDraft($actor, $token, $company);
         $ok = ['status' => 'ok', 'error' => null, 'data' => null];
-        $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [$ok], 'status' => [$ok]]);
+        $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [$ok], 'status' => [$ok]], random_int(10000000, 99999999));
         $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/confirm", ['accept_price' => true])
             ->assertOk()->assertJsonPath('status', 'confirmed');
         $this->app->forgetInstance(RateHawkClient::class);
@@ -82,23 +84,27 @@ final class CancellationConcurrencyTest extends TestCase
             ];
             $this->race($dir, 'confirm', 'rt_bookings', $booking,
                 fn () => app(BookingCancellationService::class)->confirm($id, $response));
-            $service->reconcile(DB::table('rt_cancellation_requests')->where('id', $id)->firstOrFail());
+            $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $id, 'refund_status' => 'full_approved']);
+            $this->assertDatabaseMissing('rt_b2b_finance_entries', ['reference' => "booking:$booking:wallet:refund"]);
             $this->assertDatabaseHas('rt_bookings', ['id' => $booking, 'status' => 'cancelled']);
             $this->assertDatabaseHas('rt_loyalty_booking_awards', ['booking_id' => $booking, 'state' => 'void']);
             $this->assertDatabaseHas('rt_loyalty_entries', ['dedupe_key' => "void:$booking", 'points' => -$initialPoints, 'balance_bucket' => 'available']);
             $this->assertSame(1, DB::table('rt_loyalty_entries')->where('dedupe_key', "void:$booking")->count());
             $this->assertSame(['pending' => 0, 'available' => 0], app(B2BLoyaltyService::class)->balances($company));
 
-            $service->decideRefund($booking, $id, $actor->id, 'approve_full', null, null);
+            // 2026-12-07: a verified free cancellation is approved automatically for the full capture.
+            $this->assertNotNull(DB::table('rt_cancellation_requests')->where('id', $id)->value('refund_approved_at'));
             $this->race($dir, 'settle', 'rt_cancellation_requests', $id,
                 fn () => app(BookingCancellationService::class)->settle($id));
             $service->reconcile(DB::table('rt_cancellation_requests')->where('id', $id)->firstOrFail());
-            $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $id, 'refund_status' => 'completed', 'settled_refund_cents' => 4620]);
+            $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $id, 'refund_status' => 'completed', 'settled_refund_cents' => 5500]);
             $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$booking:wallet:refund")->count());
             $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
             $this->assertSame(1, DB::table('rt_loyalty_entries')->where('dedupe_key', "void:$booking")->count());
 
-            $event = DB::table('rt_cancellation_events')->where('request_id', $id)->where('event', 'request_submitted')->value('id');
+            // The single customer outcome email, queued after the wallet credit.
+            $this->assertSame(1, DB::table('rt_cancellation_events')->where('request_id', $id)->where('event', 'customer_outcome')->count());
+            $event = DB::table('rt_cancellation_events')->where('request_id', $id)->where('event', 'customer_outcome')->value('id');
             $this->travel(2)->minutes();
             Event::listen(MessageSent::class, function (MessageSent $event) use ($dir): void {
                 file_put_contents("$dir/mail", $event->message->getSubject() . "\n", FILE_APPEND | LOCK_EX);
@@ -108,7 +114,7 @@ final class CancellationConcurrencyTest extends TestCase
             $this->assertDatabaseHas('rt_cancellation_events', ['id' => $event, 'mail_state' => 'sent']);
             $subjects = file("$dir/mail", FILE_IGNORE_NEW_LINES);
             $this->assertCount(1, $subjects);
-            $this->assertStringContainsString('Cancellation request submitted', $subjects[0]);
+            $this->assertStringContainsString('Royal Vacation | Booking cancelled |', $subjects[0]);
         } finally {
             foreach (glob("$dir/*") as $file) {
                 unlink($file);

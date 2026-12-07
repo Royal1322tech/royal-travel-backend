@@ -60,7 +60,18 @@ final class BookingConfirmationController extends Controller
             $price=DB::table('rt_booking_price_snapshots')->where('booking_id',$booking)->orderByDesc('version')->first();
             $hotel=DB::table('rt_hotel_booking_details')->where('booking_id',$booking)->first();
             $contact=DB::table('rt_booking_supplier_contacts')->where('booking_id',$booking)->first();
-            abort_unless($offer && $price && $hotel && $contact && $offer->environment==='sandbox' && $b->currency==='USD' && $price->currency==='USD' && $offer->currency==='USD' && $offer->prebook_hash===$hotel->supplier_offer_ref && str_starts_with($offer->prebook_hash,'p-') && $price->supplier_cost!==null && $price->admin_markup!==null && $b->approved_total!==null && bccomp($offer->supplier_cost,$price->supplier_cost,6)===0 && bccomp(bcadd($price->supplier_cost,$price->admin_markup,6),$b->approved_total,6)===0,409,'Invalid booking context.');
+            abort_unless($offer && $price && $hotel && $contact && $offer->environment === 'sandbox'
+                && $b->currency === 'USD' && $price->currency === 'USD' && $offer->currency === 'USD'
+                && $offer->prebook_hash === $hotel->supplier_offer_ref && str_starts_with($offer->prebook_hash, 'p-')
+                && $price->supplier_cost !== null && $price->admin_markup !== null && $b->approved_total !== null
+                && bccomp($offer->supplier_cost, $price->supplier_cost, 6) === 0, 409, 'Invalid booking context.');
+            $walletPrice = bcadd($price->supplier_cost, $price->admin_markup, 6);
+            if ($b->selling_price_wallet) {
+                abort_unless($price->company_markup !== null && $price->customer_total !== null, 409, 'Invalid selling price.');
+                $walletPrice = bcadd($walletPrice, $price->company_markup, 6);
+                abort_unless(bccomp($walletPrice, $price->customer_total, 6) === 0, 409, 'Invalid selling price.');
+            }
+            abort_unless(bccomp($walletPrice, $b->approved_total, 6) === 0, 409, 'Invalid wallet price.');
             $at=\Illuminate\Support\Carbon::parse($offer->prebook_verified_at);
             if ($at->isFuture() || $at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
             abort_unless(DB::table('rt_suppliers')->where('id',$b->supplier_id)->where('code','RATEHAWK')->where('adapter_code','RATEHAWK')->where('status','active')->exists(),409,'Supplier unavailable.');

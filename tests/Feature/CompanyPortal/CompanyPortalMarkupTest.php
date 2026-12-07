@@ -15,7 +15,8 @@ use Tests\TestCase;
 /**
  * Company markup in the portal and its effect on the existing B2B hotel APIs.
  * Supplier HTTP is mocked: deposit 100.00 USD; Royal B2B rule 10% + 1.00 gives an
- * agency purchase price of 111.00 that company markup must never change.
+ * agency purchase price of 111.00 (supplier cost + Royal markup), which company markup never changes;
+ * since 2026-12-07 the wallet is charged the selling price including the company markup.
  */
 final class CompanyPortalMarkupTest extends TestCase
 {
@@ -131,7 +132,7 @@ final class CompanyPortalMarkupTest extends TestCase
         $this->save(['percentage' => '1', 'fixed' => '0', 'expected_version' => 1])->assertForbidden();
     }
 
-    public function test_markup_saved_in_portal_reaches_b2b_rooms_select_prebook_and_draft_without_changing_wallet_charge(): void
+    public function test_markup_saved_in_portal_reaches_b2b_rooms_select_prebook_draft_and_wallet_charge(): void
     {
         $pricing = $this->pricing();
         $pricing->saveRule('royal_b2b', $this->company, '10', '1.00');
@@ -182,7 +183,8 @@ final class CompanyPortalMarkupTest extends TestCase
         $draft->assertCreated();
         $this->assertSame(['122.10', '111.00'], [$draft->json('customer_total'), $draft->json('agency_purchase_price')]);
         $booking = DB::table('rt_bookings')->where('id', $draft->json('booking_id'))->first();
-        $this->assertSame(0, bccomp((string) $booking->approved_total, '111.00', 2), 'Wallet charge = agency purchase price, unaffected by company markup.');
+        // 2026-12-07 rule: the wallet is charged the final selling price, including the company markup.
+        $this->assertSame(0, bccomp((string) $booking->approved_total, '122.10', 2), 'Wallet charge = final selling price including company markup.');
         DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
         DB::statement('SET CONSTRAINTS ALL DEFERRED');
 
@@ -191,7 +193,7 @@ final class CompanyPortalMarkupTest extends TestCase
         $this->withoutToken();
         $this->loginOwner($this->owner);
         $this->save(['percentage' => '20', 'fixed' => '0', 'expected_version' => 2])->assertSessionHasNoErrors();
-        $this->assertSame(['111.000000', '122.100000'], DB::table('rt_booking_price_snapshots')->where('booking_id', $booking->id)
+        $this->assertSame(['122.100000', '122.100000'], DB::table('rt_booking_price_snapshots')->where('booking_id', $booking->id)
             ->orderBy('version')->pluck('customer_total')->all());
 
         $this->assertEquals($otherBefore, $pricing->activeRule('company_b2b', $other));

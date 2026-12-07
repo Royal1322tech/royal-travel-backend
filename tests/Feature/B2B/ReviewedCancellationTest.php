@@ -150,82 +150,79 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertFalse(RoyalCancellationPolicy::evaluate(RoyalCancellationPolicy::extract($rate), 7000, 'EUR')['verified']);
     }
 
+    /** Exactly these customer notices (one each) and no other customer email; internal notices go to the Royal inbox only. */
     private function assertRoyalNotices(array $labels): void
     {
         $this->travel(3)->minutes();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
         $messages = Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage());
+        $customer = $messages->filter(fn ($message) => str_starts_with($message->getSubject(), 'Royal Vacation |'));
+        $this->assertCount(count($labels), $customer, 'one consolidated customer email per outcome');
         foreach ($labels as $label) {
-            $matching = $messages->filter(fn ($message) => str_starts_with($message->getSubject(), 'Royal Vacation | ' . $label . ' |'));
+            $matching = $customer->filter(fn ($message) => str_starts_with($message->getSubject(), 'Royal Vacation | ' . $label . ' |'));
             $this->assertCount(1, $matching);
             $this->assertSame('agent@example.com', $matching->first()->getTo()[0]->getAddress());
-            $this->assertStringNotContainsString('supplier deadline', strtolower($matching->first()->getHtmlBody()));
+            $body = strtolower($matching->first()->getHtmlBody());
+            foreach (['supplier deadline', '42.00', '46.20', 'agency wallet', 'commission'] as $private) {
+                $this->assertStringNotContainsString($private, $body);
+            }
+        }
+        foreach ($messages->filter(fn ($message) => str_starts_with($message->getSubject(), 'Royal internal |')) as $internal) {
+            $this->assertSame('accounting@example.test', $internal->getTo()[0]->getAddress());
         }
     }
 
-    public function test_free_confirmation_and_full_refund_require_approval_and_send_once(): void
+    private function internalNotices(): array
     {
-        [$id, $company, $user, $token] = $this->confirmedBooking();
-        $confirmedBalance = $this->wallet($company)->wallet_cents;
+        return Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage()->getSubject())
+            ->filter(fn ($subject) => str_starts_with($subject, 'Royal internal |'))->values()->all();
+    }
+
+    public function test_free_cancellation_refunds_the_full_capture_automatically_and_sends_one_outcome_email(): void
+    {
+        [$id, $company, , $token] = $this->confirmedBooking();
+        $this->assertSame(50000 - 5500, (int) $this->wallet($company)->wallet_cents, 'the wallet is charged the 55.00 selling price');
         $request = $this->postCancellation($id, $token)->assertAccepted()->assertJsonPath('data.status', 'pending_supplier')->json('data.id');
         $this->postCancellation($id, $token)->assertAccepted()->assertJsonPath('data.id', $request);
         $this->assertSame(1, $this->cancels);
 
+        // Supplier confirms with no charge: the full original capture is refunded without Finance approval.
         $this->order = ['status' => 'cancelled', 'amount_payable' => $this->money('0.00'), 'amount_refunded' => $this->money('42.00')];
         $this->travel(3)->minutes();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
         $this->assertDatabaseHas('rt_bookings', ['id' => $id, 'status' => 'cancelled']);
-        $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'refund_status' => 'pending_review', 'supplier_refund_cents' => 4200]);
-        $this->assertSame($confirmedBalance, $this->wallet($company)->wallet_cents);
-        $this->assertPrivateCancelledInvoice($id, $token, 'pending_review', null, null);
+        $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'refund_status' => 'completed',
+            'supplier_refund_cents' => 4200, 'approved_refund_cents' => 5500, 'settled_refund_cents' => 5500, 'refund_approved_by' => null]);
+        $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
+        $entry = DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->get();
+        $this->assertCount(1, $entry);
+        $this->assertSame(5500, (int) $entry[0]->amount_cents);
+        $this->assertNull($entry[0]->actor_id);
+        $this->assertStringStartsWith('Automatic free-cancellation refund', $entry[0]->reason);
+        $this->assertDatabaseHas('rt_cancellation_events', ['request_id' => $request, 'event' => 'full_refund_auto_approved']);
+        $this->assertPrivateCancelledInvoice($id, $token, 'completed', 5500, 5500);
 
-        $service = app(BookingCancellationService::class);
+        // Reconciliation again: no second credit, no second email.
+        $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
+        $this->assertRoyalNotices(['Booking cancelled']);
+        $transport = Mail::mailer()->getSymfonyTransport();
+        $count = $transport->messages()->count();
+        $this->travel(3)->minutes();
+        $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
+        $this->assertSame($count, $transport->messages()->count());
+        $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->count());
+        $notice = $transport->messages()->first(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation |'))->getOriginalMessage();
+        $this->assertStringContainsString('Booking total</dt><dd>USD 55.00', $notice->getHtmlBody());
+        $this->assertStringNotContainsString('Refund amount', $notice->getHtmlBody());
+        $this->assertSame([], $this->internalNotices(), 'no Royal action needed');
+
         $admin = $this->royalAdmin();
         $this->withoutVite()->withoutToken();
         $this->app['auth']->forgetGuards();
-        $this->withSession(['auth_portal' => 'admin'])->actingAs($admin, 'web');
-        $this->get(route('admin.account-review.index', ['refund_status' => 'pending_review']))
-            ->assertOk()->assertSee(DB::table('rt_bookings')->where('id', $id)->value('booking_no'));
-        $refund = route('admin.bookings.cancellation.refund', [$id, $request]);
-        $this->postJson($refund, ['action' => 'adjust', 'amount_cents' => 4621, 'reason' => 'Over capture'])
-            ->assertUnprocessable();
-        $this->post($refund, ['action' => 'approve_full'])->assertRedirect();
-        $this->app['auth']->forgetGuards();
-        $this->assertPrivateCancelledInvoice($id, $token, 'full_approved', 4620, null);
-        $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
-        $service->settle($request);
-        $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'refund_status' => 'completed', 'settled_refund_cents' => 4620]);
-        $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
-        $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->count());
-        $this->assertPrivateCancelledInvoice($id, $token, 'completed', 4620, 4620);
-
-        $this->travel(3)->minutes();
-        $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
-        $transport = Mail::mailer()->getSymfonyTransport();
-        $count = $transport->messages()->count();
-        $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
-        $this->assertSame($count, $transport->messages()->count());
-        $notices = $transport->messages()->filter(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation |'));
-        $this->assertCount(6, $notices);
-        foreach (['Full refund approved', 'Refund processing', 'Refund completed'] as $label) {
-            $this->assertCount(1, $notices->filter(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation | '.$label.' |')));
-        }
-        foreach ($notices as $mail) {
-            $message = $mail->getOriginalMessage();
-            $this->assertSame('agent@example.com', $message->getTo()[0]->getAddress());
-            $this->assertStringContainsString('USD 55.00', $message->getHtmlBody());
-            foreach (['42.00', '46.20', 'agency wallet', 'estimated cancellation charge', 'customer refund:'] as $private) {
-                $this->assertStringNotContainsString($private, strtolower($message->getHtmlBody()));
-            }
-            $this->assertStringNotContainsString('supplier deadline', strtolower($message->getHtmlBody()));
-        }
-
-        $this->withoutToken();
-        $this->app['auth']->forgetGuards();
         $this->withSession(['auth_portal' => 'admin'])->actingAs($admin, 'web')
             ->get(route('admin.bookings.show', $id))->assertOk()
-            ->assertSee('Approved agency wallet refund 46.20 USD')
-            ->assertSee('Settled agency wallet refund 46.20 USD')
+            ->assertSee('Approved agency wallet refund 55.00 USD')
+            ->assertSee('Settled agency wallet refund 55.00 USD')
             ->assertSee('Supplier refund USD 42.00');
     }
 
@@ -265,6 +262,7 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertSame('awaiting_acceptance', $service->latest($id)['status']);
         $this->assertSame(0, $this->cancels);
 
+        $this->assertRoyalNotices(['Cancellation terms changed']);
         $this->postCancellation($id, $token)->assertAccepted()->assertJsonPath('data.id', $request);
         $this->cancelReply = ['status' => 'ok', 'data' => ['amount_payable' => $this->money('25.00'), 'amount_refunded' => $this->money('17.00')]];
         $service->decideCancellation($id, $request, $user->id, true, null);
@@ -281,7 +279,41 @@ final class ReviewedCancellationTest extends TestCase
         $service->settle($request);
         $this->assertSame(1500, (int) $service->latest($id)['settled_refund_cents']);
         $this->assertSame((int) $previous + 1500, (int) $this->wallet($company)->wallet_cents);
-        $this->assertRoyalNotices(['Cancellation approved', 'Partial refund approved', 'Refund failed']);
+        // "Terms changed" asks the agency to accept again (action required, not an intermediate status).
+        $this->assertRoyalNotices(['Cancellation terms changed', 'Booking cancelled']);
+        $customer = Mail::mailer()->getSymfonyTransport()->messages()->first(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation | Booking cancelled'));
+        $this->assertStringNotContainsString('Refund amount', $customer->getOriginalMessage()->getHtmlBody(), 'a partial agency refund is not a verified customer refund');
+        $internal = $this->internalNotices();
+        foreach (['awaiting Royal approval', 'awaiting Finance review', 'failed and needs recovery'] as $action) {
+            $expected = $action === 'awaiting Royal approval' ? 2 : 1;
+            $this->assertCount($expected, array_filter($internal, fn ($subject) => str_contains($subject, $action)), $action);
+        }
+    }
+
+    public function test_each_material_revision_requests_fresh_acceptance_without_dispatch(): void
+    {
+        [$id, , $user, $token] = $this->confirmedBooking();
+        $deadline = now()->subHour()->toIso8601String();
+        $this->policy = $this->terms($deadline, '21.00');
+        $request = $this->postCancellation($id, $token)->assertAccepted()->json('data.id');
+        $service = app(BookingCancellationService::class);
+        foreach (['24.00', '27.00'] as $fee) {
+            $this->policy = $this->terms($deadline, $fee);
+            $service->decideCancellation($id, $request, $user->id, true, null);
+            $this->assertSame('awaiting_acceptance', $service->latest($id)['status']);
+            $this->travel(3)->minutes();
+            $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
+            $this->postCancellation($id, $token)->assertAccepted()->assertJsonPath('data.status', 'pending_admin');
+        }
+        $this->assertSame(0, $this->cancels);
+        $messages = Mail::mailer()->getSymfonyTransport()->messages()
+            ->map(fn ($mail) => $mail->getOriginalMessage())
+            ->filter(fn ($mail) => str_contains($mail->getSubject(), 'Cancellation terms changed'));
+        $this->assertCount(2, $messages);
+        foreach ($messages as $notice) {
+            $this->assertSame('agent@example.com', $notice->getTo()[0]->getAddress());
+            $this->assertStringContainsString('accept them to proceed', $notice->getHtmlBody());
+        }
     }
 
     public function test_supplier_rejection_and_admin_authorization(): void
@@ -305,7 +337,7 @@ final class ReviewedCancellationTest extends TestCase
             ->assertRedirect();
         $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'status' => 'rejected']);
         $this->assertDatabaseHas('rt_bookings', ['id' => $id, 'status' => 'confirmed']);
-        $this->assertRoyalNotices(['Cancellation rejected']);
+        $this->assertRoyalNotices(['Cancellation request declined']);
     }
 
     public function test_definitive_supplier_denial_survives_failed_confirmation_lookup(): void
@@ -339,7 +371,7 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertDatabaseHas('rt_cancellation_requests', ['id' => $request, 'status' => 'rejected', 'refund_status' => null]);
         $this->assertDatabaseHas('rt_bookings', ['id' => $id, 'status' => 'confirmed']);
         $this->assertSame(0, $this->cancels);
-        $this->assertRoyalNotices(['Cancellation rejected']);
+        $this->assertRoyalNotices(['Cancellation request declined']);
     }
 
     public function test_non_refundable_waits_for_admin_then_has_safe_recovery_for_unconfirmed_dispatch(): void
@@ -369,7 +401,11 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertDatabaseHas('rt_bookings', ['id' => $id, 'status' => 'cancelled']);
         $this->assertSame(1, $this->cancels);
         $this->assertSame($balance, $this->wallet($company)->wallet_cents);
-        $this->assertRoyalNotices(['Cancellation request submitted', 'Cancellation pending confirmation', 'Cancellation approved', 'Non-refundable cancellation']);
+        $this->assertSame(0, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->count());
+        $this->assertRoyalNotices(['Booking cancelled - no refund']);
+        $internal = $this->internalNotices();
+        $this->assertCount(1, array_filter($internal, fn ($subject) => str_contains($subject, 'awaiting Royal approval')));
+        $this->assertCount(1, array_filter($internal, fn ($subject) => str_contains($subject, 'Supplier cancellation result needs review')));
     }
 
     public function test_zero_refund_requires_verified_supplier_result_and_rejection_never_reverses_cancellation(): void
@@ -395,15 +431,18 @@ final class ReviewedCancellationTest extends TestCase
         } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
             $this->assertSame(409, $error->getStatusCode());
         }
-        $this->assertRoyalNotices(['Non-refundable cancellation']);
+        $this->assertRoyalNotices(['Booking cancelled - no refund']);
     }
 
     public function test_refund_rejection_records_actor_and_reason_without_credit(): void
     {
         [$id, $company, $actor, $token] = $this->confirmedBooking();
-        $this->cancelReply = ['status' => 'ok', 'data' => ['amount_payable' => $this->money('0.00'), 'amount_refunded' => $this->money('42.00')]];
-        $request = $this->postCancellation($id, $token)->assertAccepted()->json('data.id');
+        $this->policy = $this->terms(now()->subHour()->toIso8601String());
+        $request = $this->postCancellation($id, $token)->assertAccepted()->assertJsonPath('data.status', 'pending_admin')->json('data.id');
+        $this->cancelReply = ['status' => 'ok', 'data' => ['amount_payable' => $this->money('20.00'), 'amount_refunded' => $this->money('22.00')]];
         $service = app(BookingCancellationService::class);
+        $service->decideCancellation($id, $request, $actor->id, true, null);
+        $this->assertSame('pending_review', $service->latest($id)['refund_status']);
         $balance = $this->wallet($company)->wallet_cents;
         $service->decideRefund($id, $request, $actor->id, 'reject', null, 'Decision reviewed');
         $service->settle($request);
@@ -411,14 +450,26 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertSame('cancelled', $service->latest($id)['status']);
         $this->assertSame($balance, $this->wallet($company)->wallet_cents);
         $this->assertDatabaseHas('rt_cancellation_events', ['request_id' => $request, 'event' => 'refund_rejected', 'actor_id' => $actor->id, 'reason' => 'Decision reviewed']);
+        $this->assertRoyalNotices(['Booking cancelled']);
     }
 
     public function test_notification_retry_does_not_repeat_supplier_or_wallet_operations(): void
     {
         [$id, $company, , $token] = $this->confirmedBooking();
-        $balance = $this->wallet($company)->wallet_cents;
         \Illuminate\Support\Facades\Cache::put('ratehawk:hotel-content:sandbox:en:123456', ['name' => 'Cancellation Test Hotel'], 600);
-        $eventGroup = $this->postCancellation($id, $token)->assertAccepted()->json('data.id');
+        $this->cancelReply = ['status' => 'ok', 'data' => ['amount_payable' => $this->money('0.00'), 'amount_refunded' => $this->money('42.00')]];
+        $request = $this->postCancellation($id, $token)->assertAccepted()->json('data.id');
+        $this->assertSame('completed', app(BookingCancellationService::class)->latest($id)['refund_status']);
+        $balance = $this->wallet($company)->wallet_cents;
+
+        // A legacy intermediate notice queued before the consolidation is never sent.
+        DB::table('rt_cancellation_events')->insert(['request_id' => $request, 'event' => 'refund_processing', 'details' => json_encode(['mail' => ['reference' => 'X']]),
+            'recipient_encrypted' => \Illuminate\Support\Facades\Crypt::encryptString('agent@example.com'), 'mail_state' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
+
+        $ambiguous = DB::table('rt_cancellation_events')->insertGetId(['request_id' => $request, 'event' => 'pending_supplier',
+            'recipient_encrypted' => \Illuminate\Support\Facades\Crypt::encryptString('agent@example.com'), 'mail_state' => 'review',
+            'created_at' => now(), 'updated_at' => now()]);
+        $this->assertFalse(app(\App\Services\Bookings\CancellationActivity::class)->retryReviewed($ambiguous));
         $failRender = true;
         \Illuminate\Support\Facades\View::composer('emails.cancellation-status', function () use (&$failRender): void {
             if ($failRender) {
@@ -427,28 +478,29 @@ final class ReviewedCancellationTest extends TestCase
         });
         $this->travel(61)->seconds();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
-        $event = DB::table('rt_cancellation_events')->where('request_id', $eventGroup)->where('event', 'request_submitted');
+        $event = DB::table('rt_cancellation_events')->where('request_id', $request)->where('event', 'customer_outcome');
         $this->assertSame('pending', $event->value('mail_state'));
+        $this->assertSame('suppressed', DB::table('rt_cancellation_events')->where('request_id', $request)->where('event', 'refund_processing')->whereNotNull('recipient_encrypted')->value('mail_state'));
+        $this->assertDatabaseHas('rt_cancellation_events', ['id' => $ambiguous, 'mail_state' => 'review']);
         $old = json_decode($event->value('details'), true, flags: JSON_THROW_ON_ERROR);
         $old['mail'] += ['paid' => 4620, 'charge' => 1122, 'approved' => 2525, 'settled' => 3636];
         (clone $event)->update(['details' => json_encode($old, JSON_THROW_ON_ERROR)]);
 
         $failRender = false;
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Mail\Events\MessageSent::class, function ($mail): void {
-            if (str_contains($mail->message->getSubject(), 'Cancellation request submitted')) {
+            if (str_starts_with($mail->message->getSubject(), 'Royal Vacation | Booking cancelled |')) {
                 throw new \RuntimeException('Simulated ambiguous mail result');
             }
         });
         $this->travel(61)->seconds();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
         $this->assertSame('review', $event->value('mail_state'));
-        $notice = Mail::mailer()->getSymfonyTransport()->messages()->first(fn ($mail) => str_contains(
-            $mail->getOriginalMessage()->getSubject(), 'Cancellation request submitted'
-        ));
-        $body = $notice->getOriginalMessage()->getHtmlBody();
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages->filter(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation |')));
+        $body = $messages->first(fn ($mail) => str_starts_with($mail->getOriginalMessage()->getSubject(), 'Royal Vacation |'))->getOriginalMessage()->getHtmlBody();
         $this->assertStringContainsString('Cancellation Test Hotel', $body);
         $this->assertStringContainsString('USD 55.00', $body);
-        foreach (['46.20', '11.22', '25.25', '36.36'] as $private) {
+        foreach (['46.20', '42.00', '11.22', '25.25', '36.36'] as $private) {
             $this->assertStringNotContainsString($private, $body);
         }
         $this->artisan('royal:reconcile-cancellations', ['--retry-mail' => $event->value('id')])->assertFailed();
@@ -457,5 +509,6 @@ final class ReviewedCancellationTest extends TestCase
         $this->assertSame($count, Mail::mailer()->getSymfonyTransport()->messages()->count());
         $this->assertSame(1, $this->cancels);
         $this->assertSame($balance, $this->wallet($company)->wallet_cents);
+        $this->assertSame(1, DB::table('rt_b2b_finance_entries')->where('reference', "booking:$id:wallet:refund")->count());
     }
 }

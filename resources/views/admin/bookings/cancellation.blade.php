@@ -554,7 +554,7 @@
                 @endforeach
 
                 <div class="bc-finance-item">
-                    <dt>Agency purchase price</dt>
+                    <dt>Wallet charge (approved total)</dt>
                     <dd>{{ $b->approved_total ?? 'Not recorded' }}</dd>
                 </div>
 
