@@ -173,7 +173,7 @@ class CompanyRegistrationController extends Controller
                     || $membership->status !== 'pending'
                     || !in_array(
                         $company->status,
-                        ['pending', 'rejected'],
+                        ['rejected'],
                         true
                     )
                     || $owner->hasVerifiedEmail()

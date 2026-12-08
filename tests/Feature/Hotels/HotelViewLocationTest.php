@@ -210,7 +210,7 @@ final class HotelViewLocationTest extends TestCase
         $this->withToken($token)->postJson('/api/v1/b2b/hotels/10700720/rooms', $this->roomsBody())
             ->assertOk()
             ->assertJsonPath('hotel_hid', 10700720)
-            ->assertJsonPath('hotel', ['latitude' => 25.0753, 'longitude' => 55.1385]);
+            ->assertJsonPath('hotel.latitude', 25.0753)->assertJsonPath('hotel.longitude', 55.1385)->assertJsonPath('hotel.is_favorite', false);
 
         $this->assertSame(0, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0, 'Rooms must never call hotel/info.');
         $this->assertSame(1, $this->calls['/api/b2b/v3/search/hp/'] ?? 0);
@@ -223,7 +223,7 @@ final class HotelViewLocationTest extends TestCase
         $this->fakeSupplier([]);
 
         $this->withToken($token)->postJson('/api/v1/b2b/hotels/10700721/rooms', $this->roomsBody(['language' => 'ar']))
-            ->assertOk()->assertJsonPath('hotel', ['latitude' => 48.87844, 'longitude' => 2.35829]);
+            ->assertOk()->assertJsonPath('hotel.latitude', 48.87844)->assertJsonPath('hotel.longitude', 2.35829)->assertJsonPath('hotel.is_favorite', false);
         $this->assertSame(0, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0);
     }
 
@@ -233,11 +233,11 @@ final class HotelViewLocationTest extends TestCase
         $this->fakeSupplier([]);
 
         $this->withToken($token)->postJson('/api/v1/b2b/hotels/10700722/rooms', $this->roomsBody())
-            ->assertOk()->assertJsonPath('hotel', ['latitude' => null, 'longitude' => null]);
+            ->assertOk()->assertJsonPath('hotel.latitude', null)->assertJsonPath('hotel.longitude', null)->assertJsonPath('hotel.is_favorite', false);
 
         $this->cacheContent(10700723, 'en', ['latitude' => 'north', 'longitude' => 999]);
         $this->withToken($token)->postJson('/api/v1/b2b/hotels/10700723/rooms', $this->roomsBody())
-            ->assertOk()->assertJsonPath('hotel', ['latitude' => null, 'longitude' => null]);
+            ->assertOk()->assertJsonPath('hotel.latitude', null)->assertJsonPath('hotel.longitude', null)->assertJsonPath('hotel.is_favorite', false);
 
         $this->assertSame(0, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0, 'A cache miss must not trigger a supplier call.');
     }

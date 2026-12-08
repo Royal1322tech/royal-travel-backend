@@ -347,7 +347,8 @@ final class HotelMapSearchTest extends TestCase
         $this->assertSame('HOTEL_AREA_MAP', $response->json('code'));
         $this->assertSame('downtown-dubai', $response->json('area.slug'));
         $this->assertSame([7501, 7502], array_column($response->json('data.hotels'), 'hid'));
-        $this->assertSame(['hid', 'name', 'stars', 'latitude', 'longitude', 'image', 'address'], array_keys($response->json('data.hotels.0')));
+        $this->assertSame(['hid', 'name', 'stars', 'latitude', 'longitude', 'image', 'address', 'is_favorite'], array_keys($response->json('data.hotels.0')));
+        $response->assertJsonPath('data.hotels.0.is_favorite', false);
         $this->assertSame(4, $response->json('data.total'));
         $this->assertSame(2, $response->json('data.located'));
         $this->assertSame(2, $response->json('data.without_location'));
