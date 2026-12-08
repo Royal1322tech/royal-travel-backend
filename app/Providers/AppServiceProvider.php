@@ -1,7 +1,9 @@
 <?php
 namespace App\Providers;
 
+use App\Broadcasting\B2BSubscriptionHandler;
 use App\Http\Middleware\EnsureCurrentB2BSession;
+use Laravel\Reverb\Protocols\Pusher\EventHandler;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\Event;
@@ -16,6 +18,10 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        if (config('reverb.b2b_private_only')) {
+            $this->app->bind(EventHandler::class, B2BSubscriptionHandler::class);
+        }
+
         $this->app->bind(FxRateProviderInterface::class, OpenExchangeRatesProvider::class);
     }
 

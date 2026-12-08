@@ -205,18 +205,12 @@ jobs:
         env:
           STAGING_HOST: ${{ vars.STAGING_HOST }}
           STAGING_USER: ${{ vars.STAGING_USER }}
+          DEPLOY_SHA: ${{ github.sha }}
         run: |
-          scp -o BatchMode=yes \
-            compose.backend.yaml \
-            "$STAGING_USER@$STAGING_HOST:/opt/royal-travel/staging/compose.backend.yaml"
-
-          scp -o BatchMode=yes \
-            scripts/deploy-staging.sh \
-            scripts/deploy-with-ghcr.sh \
-            "$STAGING_USER@$STAGING_HOST:/opt/royal-travel/staging/scripts/"
-
-          ssh -o BatchMode=yes "$STAGING_USER@$STAGING_HOST" \
-            "chmod 750 /opt/royal-travel/staging/scripts/deploy-staging.sh /opt/royal-travel/staging/scripts/deploy-with-ghcr.sh"
+          release="/opt/royal-travel/staging/releases/$DEPLOY_SHA"
+          ssh -o BatchMode=yes "$STAGING_USER@$STAGING_HOST" "mkdir -p -m 750 '$release'"
+          scp -o BatchMode=yes compose.backend.yaml scripts/staging-reverb-env.py scripts/deploy-staging.sh scripts/deploy-with-ghcr.sh \
+            "$STAGING_USER@$STAGING_HOST:$release/"
 
       - name: Deploy backend to staging
         env:
@@ -228,4 +222,4 @@ jobs:
         run: |
           printf '%s\n' "$GHCR_TOKEN" | ssh -o BatchMode=yes \
             "$STAGING_USER@$STAGING_HOST" \
-            "DEPLOY_SHA='$DEPLOY_SHA' GHCR_USER='$GHCR_USER' bash /opt/royal-travel/staging/scripts/deploy-with-ghcr.sh"
+            "DEPLOY_SHA='$DEPLOY_SHA' GHCR_USER='$GHCR_USER' bash /opt/royal-travel/staging/releases/$DEPLOY_SHA/deploy-with-ghcr.sh"

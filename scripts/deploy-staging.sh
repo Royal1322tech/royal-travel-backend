@@ -36,8 +36,35 @@ cd /opt/royal-travel/staging
 export BACKEND_IMAGE="ghcr.io/royal1322tech/royal-travel-backend/php:${DEPLOY_SHA}"
 export NGINX_IMAGE="ghcr.io/royal1322tech/royal-travel-backend/nginx:${DEPLOY_SHA}"
 
+# Keep the release SHA pinned even for subsequent Compose invocations with an old .env.
+umask 077
+mkdir -p backups
+candidate="$(mktemp ./compose.release.XXXXXXXX.yaml)"
+trap 'rm -f -- "$candidate"' EXIT
+sed -e 's|${BACKEND_IMAGE:?BACKEND_IMAGE is required}|'"$BACKEND_IMAGE"'|g' \
+    -e 's|${NGINX_IMAGE:?NGINX_IMAGE is required}|'"$NGINX_IMAGE"'|g' \
+    "releases/$DEPLOY_SHA/compose.backend.yaml" > "$candidate"
+candidate_compose=(docker compose -f "$candidate")
+"${candidate_compose[@]}" config --quiet
 echo "Pulling images for commit ${DEPLOY_SHA}"
-docker compose -f compose.backend.yaml pull
+"${candidate_compose[@]}" pull
+"${candidate_compose[@]}" run --rm --no-deps php php docker/php/broadcast-health.php config
+
+# Save previous Compose, env and actual images under the deployment lock.
+# The separate pre-provision backup retains the original broadcast settings on first rollout.
+snapshot="$(mktemp -d "backups/realtime-${DEPLOY_SHA:0:12}-XXXXXXXX")"
+install -m 600 compose.backend.yaml "$snapshot/compose.backend.yaml"
+install -m 600 .env "$snapshot/runtime.env"
+for service in php nginx reverb broadcast-worker; do
+  container="royal-staging-backend-${service}-1"
+  if image="$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null)"; then
+    printf '%s %s\n' "$service" "$image" >> "$snapshot/images"
+  elif [[ "$service" == php || "$service" == nginx ]]; then
+    echo "Missing running $service image reference. Deployment aborted."
+    exit 1
+  fi
+done
+echo "Rollback snapshot: $snapshot"
 
 echo "Creating PostgreSQL backup"
 BACKUP_DIR="/opt/royal-travel/staging/backups"
@@ -56,11 +83,18 @@ mv "${BACKUP_FILE}.tmp" "$BACKUP_FILE"
 echo "Database backup completed successfully"
 
 echo "Running Laravel migrations"
-docker compose -f compose.backend.yaml run --rm --no-deps php \
+"${candidate_compose[@]}" run --rm --no-deps php \
   php artisan migrate --force
 
 echo "Starting backend containers"
-docker compose -f compose.backend.yaml up -d --no-build php nginx
+mv -f -- "$candidate" compose.backend.yaml
+docker compose -f compose.backend.yaml up -d --force-recreate --wait --wait-timeout 120 --no-build php nginx reverb broadcast-worker
+for service in php nginx reverb broadcast-worker; do
+  expected="$BACKEND_IMAGE"
+  if [[ "$service" == nginx ]]; then expected="$NGINX_IMAGE"; fi
+  actual="$(docker inspect --format '{{.Config.Image}}' "royal-staging-backend-${service}-1")"
+  [[ "$actual" == "$expected" ]] || { echo "Image mismatch: $service"; exit 1; }
+done
 
 echo "Checking Laravel API health"
 

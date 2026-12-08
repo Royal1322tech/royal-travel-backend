@@ -25,4 +25,4 @@ printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io \
 
 echo "Starting staging deployment"
 
-/opt/royal-travel/staging/scripts/deploy-staging.sh
+bash "$(dirname "$0")/deploy-staging.sh"
