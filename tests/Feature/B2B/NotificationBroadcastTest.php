@@ -37,6 +37,9 @@ final class NotificationBroadcastTest extends TestCase
             'broadcasting.connections.reverb.options.host' => '127.0.0.1',
         ]);
 
+        // Earlier tests may have resolved the null broadcaster before this config override.
+        app('broadcast.manager')->forgetDrivers();
+
         $company = (string) Str::uuid();
         $user = User::factory()->create(['must_change_password' => false]);
         DB::table('rt_companies')->insert(['id' => $company, 'legal_name' => 'Fixture', 'status' => 'approved']);
