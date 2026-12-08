@@ -38,7 +38,8 @@ final class NotificationBroadcastTest extends TestCase
         ]);
 
         // Earlier tests may have resolved the null broadcaster before this config override.
-        app('broadcast.manager')->forgetDrivers();
+        app(\Illuminate\Contracts\Broadcasting\Factory::class)->forgetDrivers();
+        app()->forgetInstance(\Illuminate\Contracts\Broadcasting\Broadcaster::class);
 
         $company = (string) Str::uuid();
         $user = User::factory()->create(['must_change_password' => false]);
