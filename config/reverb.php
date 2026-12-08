@@ -13,6 +13,8 @@ return [
     |
     */
 
+    'b2b_private_only' => env('REVERB_B2B_PRIVATE_ONLY', false),
+
     'default' => env('REVERB_SERVER', 'reverb'),
 
     /*
@@ -82,7 +84,7 @@ return [
                     'scheme' => env('REVERB_SCHEME', 'https'),
                     'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
                 ],
-                'allowed_origins' => ['*'],
+                'allowed_origins' => [env('REVERB_ALLOWED_ORIGIN_HOST', '*')],
                 'ping_interval' => env('REVERB_APP_PING_INTERVAL', 60),
                 'activity_timeout' => env('REVERB_APP_ACTIVITY_TIMEOUT', 30),
                 'max_connections' => env('REVERB_APP_MAX_CONNECTIONS'),

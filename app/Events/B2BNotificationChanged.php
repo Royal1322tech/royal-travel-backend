@@ -18,6 +18,11 @@ class B2BNotificationChanged implements
         public int $userId
     ) {}
 
+    public function broadcastQueue(): string
+    {
+        return 'broadcasts';
+    }
+
     public function broadcastOn(): array
     {
         return [

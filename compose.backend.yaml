@@ -1,17 +1,78 @@
 name: royal-staging-backend
 
+x-app: &app
+  image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
+  restart: unless-stopped
+  working_dir: /var/www/html
+  env_file:
+    - /opt/royal-travel/staging/.env
+  volumes:
+    - /opt/royal-travel/staging/storage:/var/www/html/storage
+
 services:
   php:
-    image: ${BACKEND_IMAGE:?BACKEND_IMAGE is required}
-    restart: unless-stopped
-    working_dir: /var/www/html
-    env_file:
-      - /opt/royal-travel/staging/.env
-    networks:
-      - internal
-      - egress
-    volumes:
-      - /opt/royal-travel/staging/storage:/var/www/html/storage
+    <<: *app
+    networks: [internal, egress]
+
+  reverb:
+    <<: *app
+    user: www-data
+    # Check Redis before Reverb opens its listener and reads the restart cache key.
+    command: ["sh", "-ec", "php docker/php/broadcast-health.php config && exec php artisan reverb:start --host=0.0.0.0 --port=8080"]
+    stop_signal: SIGTERM
+    stop_grace_period: 45s
+    mem_limit: 256m
+    cpus: 0.50
+    networks: [internal, proxy]
+    environment:
+      REVERB_B2B_PRIVATE_ONLY: "true"
+      REVERB_ALLOWED_ORIGIN_HOST: staging.royalis.tech
+      REVERB_APP_ACCEPT_CLIENT_EVENTS_FROM: none
+      REVERB_APP_MAX_CONNECTIONS: "200"
+      REVERB_APP_MAX_CHANNELS_PER_CONNECTION: "2"
+      REVERB_SCALING_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit((json_decode(@file_get_contents('http://127.0.0.1:8080/up'),true)['health']??null)==='OK'?0:1);"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: royal-proxy
+      traefik.http.routers.royal-staging-ws.entrypoints: websecure
+      traefik.http.routers.royal-staging-ws.tls: "true"
+      traefik.http.routers.royal-staging-ws.service: royal-staging-ws
+      traefik.http.routers.royal-staging-ws.rule: >-
+        Host(`staging-ws.royalis.tech`) && Method(`GET`) &&
+        Path(`/app/${REVERB_APP_KEY:?REVERB_APP_KEY is required}`) &&
+        HeaderRegexp(`Upgrade`, `(?i)^websocket$`) &&
+        (Header(`Origin`, `https://staging.royalis.tech`) || !HeaderRegexp(`Origin`, `.+`))
+      # Reverb checks host-only origins. Normalize only after the router has admitted the origin.
+      traefik.http.routers.royal-staging-ws.middlewares: royal-staging-ws-origin
+      traefik.http.middlewares.royal-staging-ws-origin.headers.customrequestheaders.Origin: https://staging.royalis.tech
+      traefik.http.services.royal-staging-ws.loadbalancer.server.port: "8080"
+
+  broadcast-worker:
+    <<: *app
+    user: www-data
+    command: ["php", "artisan", "queue:work", "redis", "--queue=broadcasts", "--sleep=1", "--tries=5", "--backoff=10", "--timeout=30", "--memory=128"]
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    mem_limit: 256m
+    cpus: 0.50
+    networks: [internal]
+    depends_on:
+      reverb:
+        condition: service_healthy
+    environment:
+      REDIS_QUEUE_RETRY_AFTER: "90"
+    healthcheck:
+      test: ["CMD", "php", "docker/php/broadcast-health.php", "worker"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   nginx:
     image: ${NGINX_IMAGE:?NGINX_IMAGE is required}

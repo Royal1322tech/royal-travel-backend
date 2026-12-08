@@ -1,5 +1,13 @@
 # Project status
 
+## Staging B2B realtime preparation — 2026-12-08
+
+- Local branch `feat/staging-reverb-runtime` is based on `3e5d3fe67bc6a80891af9cd2c63b27cb5857caf6`, verified against fetched main and both active backend images. Live API health 200 and website-origin auth OPTIONS 204. No Reverb/worker process or configured Reverb credentials. Broadcaster defaults to null, Redis default and broadcasts ready/delayed/reserved counts all zero at inspection.
+- Prepared two release-pinned services, a private-only TLS route, explicit after-commit broadcasts queue, model PSR-4 location correction, credential provisioning and rollback. Existing backend CI, scheduler and data paths are preserved. [Runbook and React/Flutter contract](docs/staging-b2b-realtime.md).
+- PASS on isolated PostgreSQL, Redis and Traefik 3.6. Both processes healthy, signed browser and native subscriptions, 401/403 scope denials, rejected public channels/origins/publish paths, real REST-to-worker-to-socket delivery, rollback without enqueue, offline REST and favorites. A short outage retried successfully, final broadcasts=0, failed=0 and the single default marker remained. Extended outage exhausts the bounded hint retries. Both processes exited 0 on SIGTERM.
+- Focused PHPUnit 9 tests / 68 assertions passed. Checked all four image pins against stale tags, private config backup/idempotency/selective restore, and rollback to the prior image pair with API 200 and default queue intact. Final offline test image `sha256:5f5a46af534dcb191df0a46f0ff33c9817b3d24434a14d58c64aae2e2b2ccddb`. Test containers and volumes removed.
+- BLOCKED pending approval: DNS is NXDOMAIN, Staging credentials are unprovisioned, public WSS / authenticated Staging E2E and client builds remain outstanding. Staging and Production were unchanged.
+
 ## Booking confirmation invoice PDF
 
 - The customer confirmation email attaches the official Dompdf invoice. The invoice API and email share the reader and A4 Blade template. Only customer-facing prices are included.
