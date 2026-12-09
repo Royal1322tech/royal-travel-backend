@@ -12,11 +12,12 @@
         ][$fields['outcome'] ?? ''] ?? null;
     @endphp
     @if($outcomeText)<p>{{ $outcomeText }}</p>@endif
+    @if(($fields['cancellation_type'] ?? null) !== null)<p><strong>{{ $fields['cancellation_type'] }}</strong></p>@endif
     @if($fields['requires_acceptance'] ?? false)
         <p>Open the booking, review the updated cancellation terms and accept them to proceed.</p>
     @endif
     <dl>
-        @foreach(['hotel'=>'Hotel','check_in'=>'Check-in','check_out'=>'Check-out','deadline'=>'Royal cancellation deadline (UTC)','status'=>'Cancellation status'] as $key => $title)
+        @foreach(['hotel'=>'Hotel','check_in'=>'Check-in','check_out'=>'Check-out','free_until'=>'Free cancellation until','deadline'=>'Royal cancellation deadline (UTC)','status'=>'Cancellation status'] as $key => $title)
             @if(($fields[$key] ?? null) !== null)<dt>{{ $title }}</dt><dd>{{ str_replace('_', ' ', $fields[$key]) }}</dd>@endif
         @endforeach
         @foreach(['customer_total'=>'Booking total','customer_cancellation_charge'=>'Cancellation charge','customer_refund_amount'=>'Refund amount'] as $key => $title)
