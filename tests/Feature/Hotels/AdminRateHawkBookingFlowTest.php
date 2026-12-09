@@ -61,6 +61,8 @@ final class AdminRateHawkBookingFlowTest extends TestCase
     {
         $this->inRollbackTransaction(function (): void {
             $userId = $this->createTestUser();
+            // Hotel name comes from the content cache already filled by browsing (no supplier call).
+            \Illuminate\Support\Facades\Cache::put('ratehawk:hotel-content:sandbox:en:123456', ['name' => 'Admin Draft Hotel'], 600);
             $draft = $this->createDraft($userId);
 
             $booking = DB::table('rt_bookings')->where('id', $draft['booking_id'])->first();
@@ -77,6 +79,7 @@ final class AdminRateHawkBookingFlowTest extends TestCase
             // Room type and board come from the verified prebook rate (same helper as B2B drafts).
             $this->assertSame(['Standard Double Room', 'breakfast', 'breakfast', true],
                 [$details->room_name, $details->meal_code, $details->meal_name, (bool) $details->has_breakfast]);
+            $this->assertSame('Admin Draft Hotel', $details->hotel_name);
 
             $offer = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $draft['booking_id'])->first();
             $this->assertSame('sandbox', $offer->environment);
