@@ -50,6 +50,7 @@ final class AdminRateHawkBookingFlowTest extends TestCase
             'services.ratehawk.allow_sandbox_finish' => true,
             'services.ratehawk.key_id' => 'test-key-id',
             'services.ratehawk.api_key' => 'test-api-key',
+            'services.ratehawk.notification_email' => 'ratehawk-mailbox@royal.test',
         ]);
         $this->searchToken = Str::random(48);
         $this->prebookToken = bin2hex(random_bytes(24));
@@ -315,7 +316,10 @@ final class AdminRateHawkBookingFlowTest extends TestCase
                     && $timeout === 60
                     && $payload['partner'] === ['partner_order_id' => $attempt['partner_order_id']]
                     && $payload['payment_type'] === ['type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD']
-                    && $payload['user'] === ['email' => 'lead@example.com', 'phone' => '+201000000001']
+                    // Royal-owned mailbox only; the typed contact email (lead@example.com) is never sent.
+                    && $payload['user'] === ['email' => 'ratehawk-mailbox@royal.test', 'phone' => '+201000000001']
+                    && !str_contains(json_encode($payload, JSON_THROW_ON_ERROR), 'lead@example.com')
+                    && !array_key_exists('amount_sell_b2b2c', $payload['partner'])
                     && count($payload['rooms']) === 1
                     && $guests[0] === ['first_name' => 'Jane', 'last_name' => 'Doe', 'is_child' => false, 'gender' => 'female']
                     && $guests[1] === ['first_name' => 'John', 'last_name' => 'Doe', 'is_child' => false]
@@ -336,6 +340,28 @@ final class AdminRateHawkBookingFlowTest extends TestCase
                 $this->assertStringContainsString('already claimed', $e->getMessage());
             }
         });
+    }
+
+    public function test_finish_stops_with_503_before_claim_or_supplier_call_when_notification_email_missing(): void
+    {
+        foreach ([null, '', 'not-an-email'] as $value) {
+            $this->inRollbackTransaction(function () use ($value): void {
+                [$bookingId, $attempt] = $this->formReadyBooking();
+                config(['services.ratehawk.notification_email' => $value]);
+                $this->forbidSupplierCalls();
+                try {
+                    app(AdminRateHawkBookingFinishService::class)->finish($bookingId);
+                    $this->fail('Expected 503 when RATEHAWK_NOTIFICATION_EMAIL is missing.');
+                } catch (HttpException $e) {
+                    $this->assertSame(503, $e->getStatusCode());
+                    $this->assertSame('Booking contact configuration unavailable.', $e->getMessage());
+                }
+                // Never claimed: no stuck "finish_unknown"; the typed contact is still stored for Royal's emails.
+                $this->assertSame('form_ready', $this->attemptState($attempt['attempt_id']));
+                $contact = DB::table('rt_booking_supplier_contacts')->where('booking_id', $bookingId)->value('email_encrypted');
+                $this->assertSame('lead@example.com', Crypt::decryptString($contact));
+            });
+        }
     }
 
     public function test_finish_disabled_by_default_flag(): void

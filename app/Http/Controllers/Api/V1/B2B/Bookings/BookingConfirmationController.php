@@ -75,8 +75,8 @@ final class BookingConfirmationController extends Controller
             $at=\Illuminate\Support\Carbon::parse($offer->prebook_verified_at);
             if ($at->isFuture() || $at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
             abort_unless(DB::table('rt_suppliers')->where('id',$b->supplier_id)->where('code','RATEHAWK')->where('adapter_code','RATEHAWK')->where('status','active')->exists(),409,'Supplier unavailable.');
-            $supplierEmail = (string) config('booking_mail.royal_inbox');
-            abort_unless(filter_var($supplierEmail, FILTER_VALIDATE_EMAIL), 503, 'Booking contact configuration unavailable.');
+            // RateHawk emails (with the supplier net price) go only to the Royal-owned notification mailbox.
+            $supplierEmail = \App\Services\Hotels\RateHawkBookingService::notificationEmail();
             $phone = Crypt::decryptString($contact->phone_encrypted);
             $resaleAmount = bcadd((string) $b->approved_total, '0', 2);
             abort_unless(bccomp($resaleAmount, '1.00', 2) >= 0, 409, 'Invalid supplier resale price.');

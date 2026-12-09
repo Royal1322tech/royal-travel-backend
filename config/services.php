@@ -61,6 +61,11 @@ return [
         'api_key' => env('RATEHAWK_API_KEY'),
          'allow_sandbox_finish' => env('RATEHAWK_ALLOW_SANDBOX_FINISH', false),
 
+        // The ONLY address sent to RateHawk as user.email (B2B and Admin bookings). RateHawk's own
+        // booking/cancellation emails show the supplier net price, so they must reach a Royal-owned
+        // mailbox only, never an agency or end customer. Required: bookings stop with 503 when unset.
+        'notification_email' => env('RATEHAWK_NOTIFICATION_EMAIL'),
+
         // Destination autocomplete scope (GET /api/v1/b2b/destinations, /admin/hotels/destinations):
         //   all           - worldwide RateHawk multicomplete regions (default)
         //   sandbox_known - only destinations known to return sandbox inventory

@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\Hotels\AdminRateHawkBookingConfirmationService;
 use App\Services\Hotels\AdminRateHawkBookingFinishService;
+use App\Services\Hotels\RateHawkBookingService;
 
 class BookingController extends Controller
 {
@@ -80,6 +81,7 @@ class BookingController extends Controller
         $c = $this->context($id);
         abort_unless($c['eligible'] && config('services.ratehawk.allow_sandbox_finish') === true, 403);
         $v = $request->validate(['approve_sandbox' => ['accepted'], 'supplier_cost' => ['required', 'regex:/^[0-9]+(?:\.[0-9]{1,6})?$/D']]);
+        RateHawkBookingService::notificationEmail(); // 503 before any supplier work when not configured
         try {
             $p = $service->preview($id);
             if (bccomp($p['supplier_cost'], $v['supplier_cost'], 6) !== 0) { throw new \RuntimeException('Price changed'); }

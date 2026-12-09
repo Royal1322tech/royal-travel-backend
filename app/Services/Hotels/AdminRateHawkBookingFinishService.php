@@ -46,6 +46,8 @@ final class AdminRateHawkBookingFinishService
         if (config('services.ratehawk.allow_sandbox_finish') !== true) {
             throw new RuntimeException('Sandbox Finish is disabled. Explicit approval and configuration required.');
         }
+        // Checked before the attempt is claimed: a missing setting never leaves an unknown Finish.
+        $notificationEmail = RateHawkBookingService::notificationEmail();
 
         // Revalidate under lock immediately before committing the irreversible-send marker.
         $data = DB::transaction(function () use ($bookingId): array {
@@ -63,7 +65,9 @@ final class AdminRateHawkBookingFinishService
                 (string) $data['attempt']->request_key,
                 $data['form'],
                 $data['rooms'],
-                $data['email'],
+                // RateHawk emails (with the supplier net price) go only to Royal's mailbox, never the
+                // typed contact email (kept with the booking for Royal's own emails).
+                $notificationEmail,
                 $data['phone'],
             );
         } catch (Throwable $e) {
