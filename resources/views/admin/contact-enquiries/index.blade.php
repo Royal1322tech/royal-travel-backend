@@ -27,6 +27,16 @@
 
     </div>
 
+    {{-- Notification Configuration Warning (same styled alert as the detail page) --}}
+    @if(!$recipientConfigured)
+        <div class="ce-alert ce-alert-warning" role="alert">
+            <div>
+                <strong>Notification configuration required</strong>
+                <p>CONTACT_ENQUIRIES_NOTIFY_TO is missing or invalid. Stored enquiries remain available here.</p>
+            </div>
+        </div>
+    @endif
+
     {{-- Filters --}}
     <form
         class="ce-panel ce-filter"

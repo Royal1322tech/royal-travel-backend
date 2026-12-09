@@ -55,12 +55,15 @@ final class CompanyPortalEmployeeTest extends TestCase
         $this->loginOwner($owner);
 
         $response = $this->create()->assertRedirect(route('company-portal.employees.index'))->assertSessionHasNoErrors();
-        $response->assertSessionHas('success', 'Employee created. They cannot sign in until their email address is verified.');
+        // Accepted behaviour (8834774): the owner sets the password and the account is active at once.
+        // Email ownership is not verified; an invitation flow is a separate follow-up.
+        $response->assertSessionHas('success', 'Employee created. They can now sign in.');
 
         $user = User::query()->where('email', 'sara.agent@example.test')->firstOrFail();
         $this->assertNotSame(self::EMPLOYEE_PASSWORD, $user->password);
         $this->assertTrue(Hash::check(self::EMPLOYEE_PASSWORD, $user->password));
-        $this->assertNull($user->email_verified_at);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertFalse((bool) $user->must_change_password);
         $membership = DB::table('rt_company_memberships')->where('user_id', $user->id)->first();
         $this->assertSame([$company, 'company_employee', 'active', $owner->id],
             [(string) $membership->company_id, $membership->role_code, $membership->status, (int) $membership->approved_by]);
@@ -69,18 +72,17 @@ final class CompanyPortalEmployeeTest extends TestCase
             ->where('ur.user_id', $user->id)->where('ur.company_id', $company)->pluck('r.code')->all());
 
         $page = $this->get(route('company-portal.employees.index'))->assertOk()
-            ->assertSee('sara.agent@example.test')->assertSee('Email not verified, cannot sign in yet');
+            ->assertSee('sara.agent@example.test')->assertDontSee('Email not verified, cannot sign in yet');
         $this->assertStringNotContainsString(self::EMPLOYEE_PASSWORD, (string) $page->getContent());
         $this->assertStringNotContainsString(self::EMPLOYEE_PASSWORD, (string) $response->getContent());
     }
 
     /**
-     * Business decision boundary: the existing B2B login requires a verified email and no
-     * approved employee activation flow exists, so a portal-created employee cannot log in.
-     * Once the email is verified (by whatever activation policy is approved), both channels
-     * work with only the employee permissions.
+     * Accepted behaviour (8834774): a portal-created employee can sign in immediately on both
+     * channels with the owner-set password, and has only the employee permissions.
+     * Email ownership is unverified; the invitation flow is a separate follow-up before production.
      */
-    public function test_new_employee_cannot_log_in_until_verified_then_has_only_employee_access(): void
+    public function test_new_employee_can_log_in_immediately_with_only_employee_access(): void
     {
         $company = $this->portalCompany();
         $owner = $this->owner($company);
@@ -89,12 +91,6 @@ final class CompanyPortalEmployeeTest extends TestCase
         $this->post(route('company-portal.logout'));
         $this->app['auth']->forgetGuards();
 
-        foreach (['website', 'mobile'] as $channel) {
-            $this->apiLogin('sara.agent@example.test', $company, $channel)->assertUnprocessable()->assertJsonValidationErrors('email');
-        }
-
-        // Simulate a completed (future) activation: verified email only.
-        User::query()->where('email', 'sara.agent@example.test')->update(['email_verified_at' => now()]);
         $tokens = [];
         foreach (['website', 'mobile'] as $channel) {
             $tokens[$channel] = $this->apiLogin('sara.agent@example.test', $company, $channel)->assertOk()->json('access_token');
@@ -152,9 +148,12 @@ final class CompanyPortalEmployeeTest extends TestCase
         $this->loginOwner($owner);
 
         $this->create(['company_id' => $foreign, 'role_code' => 'company_admin', 'approved_by' => 1, 'status' => 'pending',
-            'email_verified_at' => now()->toDateTimeString()])->assertSessionHasNoErrors();
+            'email_verified_at' => '2000-01-01 00:00:00', 'must_change_password' => true])->assertSessionHasNoErrors();
         $user = User::query()->where('email', 'sara.agent@example.test')->firstOrFail();
-        $this->assertNull($user->email_verified_at);
+        // The client cannot choose these values: the server sets verification and password state itself.
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertTrue($user->email_verified_at->greaterThan(now()->subMinute()));
+        $this->assertFalse((bool) $user->must_change_password);
         $membership = DB::table('rt_company_memberships')->where('user_id', $user->id)->get();
         $this->assertCount(1, $membership);
         $this->assertSame([$company, 'company_employee', 'active', $owner->id],
