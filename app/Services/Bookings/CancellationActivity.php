@@ -2,6 +2,7 @@
 
 namespace App\Services\Bookings;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -239,6 +240,37 @@ final class CancellationActivity
             ->update(['mail_state' => $state, 'updated_at' => now()]);
     }
 
+    /**
+     * Customer-safe cancellation type for a cancelled outcome, from the accepted Royal policy snapshot only.
+     * Free cancellation is stated only when it was verified and the refund completed; anything unclear asks
+     * the customer to contact Royal. The date is the Royal deadline as a date (never supplier data or ISO).
+     *
+     * @return array{0: string, 1: ?string}
+     */
+    public static function cancellationType(?array $snapshot, string $kind): array
+    {
+        if (($snapshot['verified'] ?? false) !== true) {
+            return ['Contact Royal Vacation for details.', null];
+        }
+        $type = $snapshot['type'] ?? null;
+        if ($type === 'free_cancellation' && $kind === 'cancelled_refunded') {
+            try {
+                $until = isset($snapshot['free_cancellation_until'])
+                    ? CarbonImmutable::parse($snapshot['free_cancellation_until'])->utc()->format('j M Y') : null;
+            } catch (Throwable) {
+                $until = null;
+            }
+
+            return ['Cancelled free of charge', $until];
+        }
+
+        return match ($type) {
+            'non_refundable' => ['Non-refundable, no refund', null],
+            'partial_refund' => ['Cancellation charges applied', null],
+            default => ['Contact Royal Vacation for details.', null],
+        };
+    }
+
     /** @return array{0: string, 1: string, 2: bool} */
     private function customerMessage(object $row, array $details): array
     {
@@ -258,6 +290,11 @@ final class CancellationActivity
         // No end-customer refund or charge is recorded by the current workflow (same as the invoice).
         $fields['customer_refund_amount'] = null;
         $fields['customer_cancellation_charge'] = null;
+        if (in_array($kind, ['cancelled_refunded', 'cancelled_no_refund', 'cancelled_refund_declined'], true)) {
+            [$fields['cancellation_type'], $fields['free_until']] = self::cancellationType(
+                json_decode($request->royal_policy_snapshot ?? 'null', true), $kind);
+            $fields['deadline'] = null; // replaced by the readable free-cancellation date (never the raw ISO value)
+        }
         $label = $kind !== null ? self::OUTCOMES[$kind]
             : ($row->event === 'terms_changed' ? 'Cancellation terms changed' : self::LEGACY_CUSTOMER_LABELS[$row->event]);
         $body = view('emails.cancellation-status', compact('fields', 'label'))->render();
