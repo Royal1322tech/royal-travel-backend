@@ -17,8 +17,9 @@ final class BookingInvoiceReadService
         abort_unless($lines->isNotEmpty() && $lines->every(fn($l)=>$l->booking_id===$b->id && trim($l->currency)===trim($invoice->currency)),409,'Invoice requires review.');
         $sum='0'; foreach($lines as $line) $sum=bcadd($sum,(string)$line->amount,6);
         abort_unless(bccomp($sum,(string)$invoice->total,6)===0,409,'Invoice requires review.');
-        $hotel=DB::table('rt_hotel_booking_details as d')->leftJoin('rt_hotels as h','h.id','=','d.hotel_id')->where('d.booking_id',$b->id)->first(['h.name_en as hotel_name','d.check_in','d.check_out','d.rooms_count']);
-        $hotelName = $hotel?->hotel_name;
+        $hotel=DB::table('rt_hotel_booking_details as d')->leftJoin('rt_hotels as h','h.id','=','d.hotel_id')->where('d.booking_id',$b->id)->first(['h.name_en as hotel_name','d.hotel_name as stored_hotel_name','d.check_in','d.check_out','d.rooms_count']);
+        // Name captured at draft time first; older bookings (null) use the existing lookup.
+        $hotelName = $hotel?->stored_hotel_name ?? $hotel?->hotel_name;
         if ($hotelName === null) {
             $hid = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $b->id)->value('hid');
             if ($hid !== null) {

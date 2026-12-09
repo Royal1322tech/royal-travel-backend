@@ -181,9 +181,10 @@ final class CancellationActivity
         $request = DB::table('rt_cancellation_requests')->where('id', $id)->first();
         $booking = DB::table('rt_bookings')->where('id', $request->booking_id)->first();
         $stay = DB::table('rt_hotel_booking_details as d')->leftJoin('rt_hotels as h', 'h.id', '=', 'd.hotel_id')
-            ->where('d.booking_id', $booking->id)->first(['h.name_en as hotel', 'd.check_in', 'd.check_out']);
+            ->where('d.booking_id', $booking->id)->first(['h.name_en as hotel', 'd.hotel_name as stored_hotel', 'd.check_in', 'd.check_out']);
         $hid = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $booking->id)->value('hid');
-        $hotel = $stay?->hotel;
+        // Name captured at draft time first; older bookings (null) use the existing lookup.
+        $hotel = $stay?->stored_hotel ?? $stay?->hotel;
         if ($hotel === null && $hid !== null) {
             $hotel = DB::table('rt_supplier_hotels as sh')->join('rt_hotels as h', 'h.id', '=', 'sh.hotel_id')
                 ->where('sh.supplier_id', $booking->supplier_id)->where('sh.external_hotel_id', (string) $hid)->value('h.name_en');
