@@ -58,6 +58,18 @@ final class RateHawkBookingService
      * The partner's ETG deposit is separate from Royal Travel's B2B wallet.
      * $rooms must match the original hotelpage occupancy exactly.
      */
+    /**
+     * The Royal-owned mailbox sent to RateHawk as user.email. Never a contact, customer or company
+     * address. Stops with 503 when not configured (no fallback).
+     */
+    public static function notificationEmail(): string
+    {
+        $email = trim((string) config('services.ratehawk.notification_email'));
+        abort_unless(filter_var($email, FILTER_VALIDATE_EMAIL) !== false, 503, 'Booking contact configuration unavailable.');
+
+        return $email;
+    }
+
     public function startBooking(
         string $partnerOrderId,
         array $bookingForm,

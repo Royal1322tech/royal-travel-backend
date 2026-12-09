@@ -172,7 +172,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $finish = collect($supplier->calls)->firstWhere(0, 'finish')[1];
         $this->assertSame(['type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD'], $finish['payment_type']);
         $this->assertSame([
-            'email' => config('booking_mail.royal_inbox'),
+            'email' => config('services.ratehawk.notification_email'), // Royal-owned RateHawk mailbox only
             'phone' => '+201000000001',
         ], $finish['user']);
         $this->assertCount(3, $finish['rooms'][0]['guests']);
