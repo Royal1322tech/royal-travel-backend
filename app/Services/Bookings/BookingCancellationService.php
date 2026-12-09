@@ -60,6 +60,16 @@ final class BookingCancellationService
         });
     }
 
+    /**
+     * Read-only evaluation for customer documents (voucher). Uses the stored policy and the
+     * same supplier-cost path as preview(); no supplier call and no state change. Callers must
+     * allowlist the result: it includes the internal penalty.
+     */
+    public function documentPolicy(object $booking): array
+    {
+        return RoyalCancellationPolicy::evaluate($this->policy($booking->id), $this->supplierCost($booking), trim($booking->currency));
+    }
+
     private function quote(object $booking, array|object|null $record): array
     {
         $currency = trim($booking->currency);

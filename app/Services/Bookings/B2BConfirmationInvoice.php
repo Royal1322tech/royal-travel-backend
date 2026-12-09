@@ -104,9 +104,12 @@ final class B2BConfirmationInvoice
             $invoice = e($data['invoice_no']);
             $booking = e($data['booking_no']);
             $date = e(\Illuminate\Support\Carbon::parse($data['issued_at'])->toDateString());
+            // Same computed value as the attached voucher PDF, so the two cannot disagree.
+            $cancellation = e($voucherData['cancellation']['message'] ?? 'Contact Royal Vacation to verify cancellation terms.');
             $body = <<<HTML
             <h1>Royal Travel · Booking confirmed</h1>
             <p>Your hotel booking <strong>{$booking}</strong> is confirmed.</p>
+            <p>Cancellation: {$cancellation}</p>
             <h2>Invoice {$invoice}</h2>
             <p>Issue date: {$date}</p>
             <table>

@@ -3,6 +3,7 @@
 namespace App\Services\Bookings;
 
 use App\Services\Hotels\RateHawkHotelContentService;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 final class BookingVoucherService
@@ -17,13 +18,11 @@ final class BookingVoucherService
             ->join('rt_supplier_external_refs as r', 'r.attempt_id', '=', 'a.id')
             ->where('a.booking_id', $booking->id)->where('a.state', 'confirmed')
             ->where('r.reference_kind', 'ratehawk_order_id')->value('r.reference_value');
-        $policy = RoyalCancellationPolicy::forBooking($booking->id);
-        $policy['message'] = match ($policy['type']) {
-            'free_cancellation' => 'Free cancellation through the stated deadline, subject to confirmation.',
-            'non_refundable' => 'The applicable terms indicate no refund. Cancellation requires confirmation.',
-            'partial_refund' => 'Cancellation charges may apply. Contact Royal Vacation for the applicable terms.',
-            default => 'Contact Royal Vacation to verify cancellation terms.',
-        };
+        // Evaluated with the supplier cost, like the cancellation-policy API; only an allowlisted,
+        // customer-safe summary leaves this service.
+        $policy = self::cancellationTerms(app(BookingCancellationService::class)->documentPolicy($booking));
+        $hotel = DB::table('rt_hotel_booking_details')->where('booking_id', $booking->id)
+            ->first(['room_name', 'meal_code', 'meal_name']);
         return array_intersect_key($data, array_flip([
             'branding', 'booking_id', 'booking_no', 'booking_status', 'company_name', 'customer_name',
             'hotel_name', 'check_in', 'check_out', 'rooms_count', 'guests',
@@ -31,9 +30,46 @@ final class BookingVoucherService
             'hotel_address' => is_string($content['address'] ?? null) ? $content['address'] : null,
             'hotel_phone' => is_string($content['phone'] ?? null) ? $content['phone'] : null,
             'supplier_reference' => $reference,
-            // These fields are not persisted by the current confirmation workflow.
-            'hotel_confirmation_reference' => null, 'room_name' => null, 'board' => null,
+            // The hotel-issued confirmation number is not fetched yet (separate follow-up).
+            'hotel_confirmation_reference' => null,
+            // Stored at draft time from the verified rate; NULL for bookings created before that.
+            'room_name' => $hotel->room_name ?? null,
+            'board' => HotelRoomBoard::boardLabel($hotel->meal_code ?? null, $hotel->meal_name ?? null),
             'cancellation' => $policy,
+        ];
+    }
+
+    /**
+     * One customer-facing cancellation line for the voucher PDF and the confirmation email.
+     * Only the Royal deadline (supplier deadline - 48h, UTC) is ever shown, as a date, and only
+     * while it is still in the future. No supplier deadline, cost or penalty is returned.
+     */
+    public static function cancellationTerms(array $policy): array
+    {
+        $type = is_string($policy['type'] ?? null) ? $policy['type'] : 'unavailable';
+        $until = null;
+        if ($type === 'free_cancellation' && is_string($policy['free_cancellation_until'] ?? null)) {
+            $deadline = CarbonImmutable::parse($policy['free_cancellation_until'])->utc();
+            $until = $deadline->isFuture() ? $deadline : null;
+        }
+        if ($type === 'free_cancellation' && $until === null) {
+            $type = 'conditional';
+        }
+
+        return [
+            'type' => $type,
+            'is_refundable' => match ($type) {
+                'free_cancellation', 'partial_refund' => true,
+                'non_refundable' => false,
+                default => null,
+            },
+            'free_cancellation_until' => $until?->toDateString(),
+            'message' => match ($type) {
+                'free_cancellation' => 'Free cancellation until ' . $until->format('j M Y'),
+                'non_refundable' => 'This booking is non-refundable.',
+                'partial_refund', 'conditional' => 'Cancellation charges apply. Contact Royal Vacation for details.',
+                default => 'Contact Royal Vacation to verify cancellation terms.',
+            },
         ];
     }
 }

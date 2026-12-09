@@ -3,14 +3,26 @@
 @include('invoices.branding')
 <h2>Hotel booking voucher</h2>
 <table>
-@foreach(['booking_no'=>'Booking reference','hotel_name'=>'Hotel','hotel_address'=>'Hotel address','hotel_phone'=>'Hotel telephone','supplier_reference'=>'Reservation reference','hotel_confirmation_reference'=>'Hotel confirmation','check_in'=>'Check-in','check_out'=>'Check-out','rooms_count'=>'Rooms','room_name'=>'Room type','board'=>'Board'] as $key=>$label)
-<tr><th>{{ $label }}</th><td>{{ $invoice[$key] ?? 'Not recorded' }}</td></tr>
+@foreach([
+  'booking_no' => ['Booking reference', 'Not available'],
+  'hotel_name' => ['Hotel', 'Not available'],
+  'hotel_address' => ['Hotel address', 'Not available'],
+  'hotel_phone' => ['Hotel telephone', 'Not available'],
+  'supplier_reference' => ['Reservation reference', 'Not available'],
+  'hotel_confirmation_reference' => ['Hotel confirmation', 'Pending hotel confirmation'],
+  'check_in' => ['Check-in', 'Not available'],
+  'check_out' => ['Check-out', 'Not available'],
+  'rooms_count' => ['Rooms', 'Not available'],
+  'room_name' => ['Room type', 'Not specified'],
+  'board' => ['Board', 'Not specified'],
+] as $key => [$label, $fallback])
+<tr><th>{{ $label }}</th><td>{{ $invoice[$key] ?? $fallback }}</td></tr>
 @endforeach
 </table>
 <h2>Guests</h2><table><thead><tr><th>Guest</th><th>Type</th><th>Room</th></tr></thead><tbody>
 @foreach($invoice['guests'] as $guest)<tr><td>{{ $guest['name'] }}</td><td>{{ $guest['type'] }}</td><td>{{ $guest['room'] ?? 'Not recorded' }}</td></tr>@endforeach
 </tbody></table>
 <h2>Cancellation terms</h2>
-@if($invoice['cancellation']['free_cancellation_until'] ?? null)<p>Cancellation deadline (UTC): {{ $invoice['cancellation']['free_cancellation_until'] }}</p>@endif
-<p>{{ $invoice['cancellation']['message'] ?? 'Contact Royal Vacation for cancellation terms.' }}</p>
+{{-- One precomputed customer line (BookingVoucherService::cancellationTerms); never a raw timestamp. --}}
+<p>{{ $invoice['cancellation']['message'] ?? 'Contact Royal Vacation to verify cancellation terms.' }}</p>
 </body></html>
