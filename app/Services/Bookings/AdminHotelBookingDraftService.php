@@ -252,7 +252,7 @@ final class AdminHotelBookingDraftService
                 'booking_id' => $bookingId, 'hotel_id' => null,
                 'check_in' => $search['checkin'], 'check_out' => $search['checkout'],
                 'rooms_count' => count($occupancies), 'supplier_offer_ref' => $offerRef,
-            ]);
+            ] + HotelRoomBoard::fromRate($prebook['rate']));
 
             // Persist the verified supplier offer context atomically with the draft.
             DB::table('rt_ratehawk_booking_offer_contexts')->insert([

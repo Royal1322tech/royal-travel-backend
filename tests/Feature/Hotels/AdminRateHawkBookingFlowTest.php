@@ -74,6 +74,9 @@ final class AdminRateHawkBookingFlowTest extends TestCase
             $details = DB::table('rt_hotel_booking_details')->where('booking_id', $draft['booking_id'])->first();
             $this->assertSame('p-prebook-hash-1', $details->supplier_offer_ref);
             $this->assertSame(1, (int) $details->rooms_count);
+            // Room type and board come from the verified prebook rate (same helper as B2B drafts).
+            $this->assertSame(['Standard Double Room', 'breakfast', 'breakfast', true],
+                [$details->room_name, $details->meal_code, $details->meal_name, (bool) $details->has_breakfast]);
 
             $offer = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $draft['booking_id'])->first();
             $this->assertSame('sandbox', $offer->environment);
@@ -519,6 +522,8 @@ final class AdminRateHawkBookingFlowTest extends TestCase
         return [
             'book_hash' => 'p-prebook-hash-1',
             'room_name' => 'Standard Double Room',
+            'meal' => 'breakfast',
+            'meal_data' => ['value' => 'breakfast', 'has_breakfast' => true, 'no_child_meal' => false],
             'daily_prices' => ['20.00', '22.00'],
             'payment_options' => ['payment_types' => [[
                 'type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD',

@@ -11,11 +11,22 @@ All paths use Bearer Sanctum authentication and the existing bookings.view permi
 
 Branding contains company_name and logo_available. The server resolves the registered logo from the booking company. Clients supply no logo URL, company override or storage path. Downloaded PDFs embed raster bytes. Rebuild the PHP image with GD for PNG/WebP support. Without GD these formats fall back to company text.
 
-Voucher data contains booking_id, booking_no, booking_status, company_name, customer_name, hotel_name, hotel_address, hotel_phone, supplier_reference, hotel_confirmation_reference, check_in, check_out, rooms_count, room_name, board, guests and cancellation. Guests have name, type and room. Missing fields are null. Cancellation uses the existing public policy with the Royal deadline only and customer-safe terms. No financial totals or wallet refunds are in voucher data.
+Voucher data contains booking_id, booking_no, booking_status, company_name, customer_name, hotel_name, hotel_address, hotel_phone, supplier_reference, hotel_confirmation_reference, check_in, check_out, rooms_count, room_name, board, guests and cancellation. Guests have name, type and room. Missing fields are null. No financial totals or wallet refunds are in voucher data.
+
+Cancellation (changed 2026-12-09) is exactly `{type, is_refundable, free_cancellation_until, message}`; the former `verified` and `timezone` keys were removed. It is evaluated with the stored supplier cost, like GET /cancellation-policy, so `non_refundable` and `partial_refund` are reported. `free_cancellation_until` is a date (`YYYY-MM-DD`, UTC Royal deadline = supplier deadline - 48h) and is set only while that deadline is in the future; otherwise null. `message` is the single customer line used by both the PDF and the confirmation email body:
+
+| Situation | message |
+| --- | --- |
+| Free cancellation, Royal deadline ahead | Free cancellation until 18 Dec 2026 |
+| Non-refundable, or both deadlines passed | This booking is non-refundable. |
+| Partial charge, conditional, or Royal deadline passed | Cancellation charges apply. Contact Royal Vacation for details. |
+| Policy unverified or missing | Contact Royal Vacation to verify cancellation terms. |
+
+No supplier deadline, penalty, supplier cost, agency price or markup is exposed. The emailed PDF and email body share one computed value; a later download is re-evaluated at that time.
 
 Hotel resolution reuses BookingInvoiceReadService, including supplier HID mapping and cached hotel content. Address and telephone are cache-only optional fields. The existing bookings read summary has no hotel name field, explaining the data gap for clients building a voucher from that summary. Web and Flutter should consume the voucher endpoint or download instead.
 
-The current confirmation schema does not persist room type, board or a hotel-issued confirmation number. These remain null until an authoritative stored source is added. Supplier reservation reference is separately labelled. No hotel content HTTP lookup occurs during document delivery.
+Room type and board (added 2026-12-09) are stored at draft time from the verified prebook rate in additive nullable `rt_hotel_booking_details` columns `room_name`, `meal_code`, `meal_name`, `has_breakfast` (migration 2026_12_09_000001; B2B and Admin drafts use the same HotelRoomBoard helper). `room_name` is the stored name; `board` is a Royal label for known RateHawk meal codes (e.g. `nomeal` -> Room only, `half-board` -> Half board), else the supplier meal name, else the code. Bookings drafted earlier keep null and the PDF shows "Not specified". A hotel-issued confirmation number is not fetched yet: `hotel_confirmation_reference` stays null and the PDF shows "Pending hotel confirmation". Supplier reservation reference is separately labelled. No hotel content HTTP lookup occurs during document delivery.
 
 One existing pending confirmation delivery generates both PDFs before sending. Immediate and scheduled confirmations use this same path. Sent historical deliveries are not requeued. Pre-transport failure remains pending for the existing delivery retry command. Ambiguous SMTP results retain manual review.
 

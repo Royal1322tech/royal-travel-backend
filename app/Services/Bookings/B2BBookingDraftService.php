@@ -186,7 +186,7 @@ final class B2BBookingDraftService
                 'hotel_id' => null,
                 'check_in' => $search['checkin'], 'check_out' => $search['checkout'],
                 'rooms_count' => count($rooms), 'supplier_offer_ref' => $offerRef,
-            ]);
+            ] + HotelRoomBoard::fromRate($review['rate']));
             DB::table('rt_ratehawk_booking_offer_contexts')->insert([
                 'booking_id'=>$bookingId,'environment'=>$review['environment'],'hid'=>$review['hid'],
                 'hotelpage_book_hash'=>$review['hotelpage_book_hash'],'prebook_hash'=>$offerRef,
