@@ -116,3 +116,5 @@
 - Migration ordering checked: Staging already has 2026_12_07_000001; only 000002 Special Requests and 000003 Contact Enquiries are new. Existing staging-deploy.sh performs a PostgreSQL custom-format backup and new-image migrations before replacing the running application.
 - Existing cron execution verified for booking reconciliation, cancellation reconciliation and invoice retries. CONTACT_ENQUIRIES_NOTIFY_TO and ROYAL_BOOKING_EMAIL are absent; only SMTP/from settings exist. No recipient is inferred from a sender address. Contact notification configuration remains a release follow-up.
 - Existing isolated tests reused (GD visual PDFs, 57 Special Requests/document/portal checks and Contact/Auth focused regressions). Live QA will avoid bookings, external mail and historical replays.
+
+- 2026-12-09 Company Portal employees: accepted current behaviour (8834774): the owner sets the password and the employee can sign in immediately. Employee email ownership is unverified; an invitation (set-password link that verifies the email) is a separate follow-up required before production.

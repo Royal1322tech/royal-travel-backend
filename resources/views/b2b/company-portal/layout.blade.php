@@ -525,7 +525,7 @@
 
             <!-- Markup -->
 
-            {{-- <a href="{{ route('company-portal.markup.index') }}"
+            <a href="{{ route('company-portal.markup.index') }}"
                class="portal-nav-link {{ request()->routeIs('company-portal.markup.*') ? 'active' : '' }}">
 
                 <svg viewBox="0 0 24 24"
@@ -542,7 +542,7 @@
 
                 Markup
 
-            </a> --}}
+            </a>
 
             <div class="portal-nav-divider"></div>
 
