@@ -15,6 +15,47 @@
 .ar-modern .arm-review:hover{background:#ead8bf}
 .ar-modern .arm-extra td{background:#eef3fa}
 .ar-modern .arm-toggle{background:#eef3fa;border-color:#d6e0ee;color:#233b60}
+
+/* Responsive Account Review */
+.ar.ar-modern{width:100%;min-width:0;container-type:inline-size}
+.ar-modern .arm-card,.ar-modern .arm-scroll,.ar-modern .arm-filters label{min-width:0;max-width:100%}
+.ar-modern .arm-filters{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.ar-modern input,.ar-modern select{min-height:44px;height:auto;max-width:100%}
+.ar-modern .arm-btn,.ar-modern .arm-review,.ar-modern .arm-toggle{min-height:44px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.ar-modern .arm-toggle{min-width:44px}
+.ar-modern .arm-pagination{max-width:100%;overflow-x:auto}
+.ar-modern .arm-detail-grid>div{min-width:0}
+.ar-modern .arm-mobile-label{display:none}
+@container (max-width:900px){
+ .ar-modern .arm-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ar-modern .arm-scroll{max-height:none;overflow-x:auto}
+ .ar-modern .arm-table th,.ar-modern .arm-table .arm-action{position:static;box-shadow:none}
+}
+@container (max-width:650px){
+ .ar-modern .arm-head h1{font-size:22px}
+ .ar-modern .arm-card{padding:14px}
+ .ar-modern .arm-filters{grid-template-columns:minmax(0,1fr);gap:12px}
+ .ar-modern .arm-filters input,.ar-modern .arm-filters select{font-size:16px}
+ .ar-modern .arm-buttons{width:100%;flex-wrap:wrap}
+ .ar-modern .arm-filters .arm-btn{flex:1 1 0;min-width:0}
+ .ar-modern .arm-table-card{padding:0;background:transparent;border:0;overflow:visible}
+ .ar-modern .arm-table-head{padding:0 0 14px}
+ .ar-modern .arm-scroll{overflow:visible;max-height:none}
+ .ar-modern .arm-table,.ar-modern .arm-table tbody{display:block;width:100%;min-width:0}
+ .ar-modern .arm-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .ar-modern .arm-table tr{display:block;width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;background:#fff;margin-bottom:12px;padding:12px}
+ .ar-modern .arm-table .arm-main td{display:grid;grid-template-columns:minmax(0,38%) minmax(0,1fr);gap:10px;width:100%;min-width:0;padding:12px 0;background:transparent;text-align:start}
+ .ar-modern .arm-mobile-label{display:block;font-size:11px;color:var(--muted);font-weight:650;overflow-wrap:anywhere}
+ .ar-modern .arm-cell-value{min-width:0;overflow-wrap:anywhere}
+ .ar-modern .arm-table .arm-main td:last-child{display:block;border-bottom:0;padding-bottom:0}
+ .ar-modern .arm-main .arm-review{flex:1}
+ .ar-modern .arm-table .arm-extra{margin-top:-6px;background:#eef3fa}
+ .ar-modern .arm-table .arm-extra td,.ar-modern .arm-table .arm-empty td{display:block;width:100%;padding:0;border:0;background:transparent}
+ .ar-modern .arm-detail-grid{grid-template-columns:minmax(0,1fr);gap:12px;padding:4px}
+ .ar-modern .arm-pagination{padding:12px 0}
+}
+@media(max-width:375px){.ar-modern .arm-card{padding:12px}.ar-modern .arm-table-card{padding:0}.ar-modern .arm-table tr.arm-main{padding:10px}}
+
 </style>
 <div class="ar ar-modern">
     <header class="arm-head"><h1>Account Review</h1><span class="arm-muted">Hotel booking review · B2B / B2C</span></header>
@@ -31,19 +72,19 @@
     <section class="arm-card arm-table-card">
         <div class="arm-table-head"><div><h2>Bookings</h2><span class="arm-muted">{{ $bookings->total() }} matching bookings</span></div><span class="arm-muted">Expand a row for additional details</span></div>
         <div class="arm-scroll" tabindex="0" aria-label="Bookings table">
-            <table class="arm-table">
-                <thead><tr><th>Royal ID</th><th>Guest / Hotel</th><th>Stay</th><th>Royal status</th><th>Cancellation / Refund</th><th class="arm-action">Action</th></tr></thead>
-                <tbody>
+            <table class="arm-table" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Royal ID</th><th role="columnheader" scope="col">Guest / Hotel</th><th role="columnheader" scope="col">Stay</th><th role="columnheader" scope="col">Royal status</th><th role="columnheader" scope="col">Cancellation / Refund</th><th role="columnheader" scope="col" class="arm-action">Action</th></tr></thead>
+                <tbody role="rowgroup">
                 @forelse($bookings as $b)
-                    <tr class="arm-main">
-                        <td><span class="arm-ref">{{ $b->booking_no }}</span></td>
-                        <td><span class="arm-ref">{{ $b->guest_name??'Not recorded' }}</span><span class="arm-muted">{{ $b->hotel??'Not recorded' }} / {{ $b->rooms_count??'—' }} rooms</span></td>
-                        <td><span>{{ $b->check_in??'—' }}</span><span class="arm-muted">to {{ $b->check_out??'—' }}</span></td>
-                        <td><span class="arm-status" data-status="{{ $b->status }}">{{ $b->status }}</span></td>
-                        <td><span>{{ $b->cancellation_status??'No request' }}</span><span class="arm-muted">Refund: {{ $b->refund_status??'—' }}</span></td>
-                        <td class="arm-action"><div class="arm-buttons"><a class="arm-review" href="{{ route('admin.account-review.show',$b->id) }}">Review</a><button type="button" class="arm-toggle" aria-expanded="false" aria-controls="arm-extra-{{ $b->id }}" aria-label="Toggle additional booking details">+</button></div></td>
+                    <tr role="row" class="arm-main">
+                        <td role="cell"><span class="arm-mobile-label" aria-hidden="true">Royal ID</span><div class="arm-cell-value"><span class="arm-ref">{{ $b->booking_no }}</span></div></td>
+                        <td role="cell"><span class="arm-mobile-label" aria-hidden="true">Guest / Hotel</span><div class="arm-cell-value"><span class="arm-ref">{{ $b->guest_name??'Not recorded' }}</span><span class="arm-muted">{{ $b->hotel??'Not recorded' }} / {{ $b->rooms_count??'—' }} rooms</span></div></td>
+                        <td role="cell"><span class="arm-mobile-label" aria-hidden="true">Stay</span><div class="arm-cell-value"><span>{{ $b->check_in??'—' }}</span><span class="arm-muted">to {{ $b->check_out??'—' }}</span></div></td>
+                        <td role="cell"><span class="arm-mobile-label" aria-hidden="true">Royal status</span><div class="arm-cell-value"><span class="arm-status" data-status="{{ $b->status }}">{{ $b->status }}</span></div></td>
+                        <td role="cell"><span class="arm-mobile-label" aria-hidden="true">Cancellation / Refund</span><div class="arm-cell-value"><span>{{ $b->cancellation_status??'No request' }}</span><span class="arm-muted">Refund: {{ $b->refund_status??'—' }}</span></div></td>
+                        <td role="cell" class="arm-action"><div class="arm-buttons"><a class="arm-review" href="{{ route('admin.account-review.show',$b->id) }}">Review</a><button type="button" class="arm-toggle" aria-expanded="false" aria-controls="arm-extra-{{ $b->id }}" aria-label="Toggle additional booking details">+</button></div></td>
                     </tr>
-                    <tr class="arm-extra" id="arm-extra-{{ $b->id }}" hidden><td colspan="6"><dl class="arm-detail-grid">
+                    <tr role="row" class="arm-extra" id="arm-extra-{{ $b->id }}" hidden><td role="cell" colspan="6"><dl class="arm-detail-grid">
                         <div><dt>Company / channel</dt><dd>{{ $b->company??'—' }} / {{ strtoupper($b->channel) }}</dd></div>
                         <div><dt>Supplier / API ID</dt><dd>{{ $b->supplier??'—' }} / {{ $b->supplier_reference??'—' }}</dd></div>
                         <div><dt>Supplier attempt</dt><dd>{{ $b->supplier_state??'Unknown' }}</dd></div>
@@ -55,7 +96,7 @@
                         @endif
                     </dl></td></tr>
                 @empty
-                    <tr><td colspan="6">No bookings found.</td></tr>
+                    <tr role="row" class="arm-empty"><td role="cell" colspan="6">No bookings found.</td></tr>
                 @endforelse
                 </tbody>
             </table>

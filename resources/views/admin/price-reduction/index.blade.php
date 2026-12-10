@@ -632,6 +632,61 @@
         padding: 16px;
     }
 }
+
+/* Responsive layout scoped to price reduction requests */
+.rp-wrap { container: rp-content / inline-size; width:100%; min-width:0; overflow-wrap:anywhere; }
+.rp-wrap .rp-card, .rp-wrap .rp-table-wrap, .rp-wrap .rp-filters > * { min-width:0; max-width:100%; }
+.rp-wrap .rp-input, .rp-wrap .rp-select, .rp-wrap .rp-btn, .rp-drawer .rp-btn, .rp-drawer .rp-select { min-height:44px; }
+.rp-wrap .rp-stat-icon { flex-shrink:0; }
+.rp-wrap .rp-pagination { overflow-x:auto; }
+.rp-wrap .rp-mobile-label { display:none; }
+.rp-drawer { overscroll-behavior:contain; overflow-x:hidden; }
+.rp-drawer .rp-close { width:44px; height:44px; }
+.rp-drawer .rp-detail-section, .rp-drawer .rp-actions > *, .rp-drawer .rp-detail-heading > * { min-width:0; overflow-wrap:anywhere; }
+.rp-drawer .rp-pill { white-space:normal; }
+@container rp-content (max-width:1000px) {
+ .rp-wrap .rp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .rp-wrap .rp-filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto; }
+ .rp-wrap .rp-search, .rp-wrap .rp-filter-select { min-width:0; }
+}
+@container rp-content (max-width:640px) {
+ .rp-wrap .rp-heading { font-size:22px; }
+ .rp-wrap .rp-stats { gap:10px; }
+ .rp-wrap .rp-stat { padding:14px; }
+ .rp-wrap .rp-number { font-size:24px; }
+ .rp-wrap .rp-filters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px; }
+ .rp-wrap .rp-search, .rp-wrap .rp-filter-select { grid-column:1/-1; }
+ .rp-wrap .rp-input, .rp-wrap .rp-select { font-size:16px; }
+ .rp-wrap .rp-table-header, .rp-wrap .rp-pagination { padding:14px; }
+ .rp-wrap .rp-table-wrap { overflow:visible; padding:0 10px 10px; }
+ .rp-wrap .rp-table, .rp-wrap .rp-table tbody { display:block; width:100%; min-width:0; }
+ .rp-wrap .rp-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+ .rp-wrap .rp-table tbody tr { display:block; margin-bottom:12px; border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px 12px; }
+ .rp-wrap .rp-table td { display:grid; grid-template-columns:minmax(0,105px) minmax(0,1fr); gap:8px; padding:10px 0; width:100%; white-space:normal; overflow-wrap:anywhere; }
+ .rp-wrap .rp-mobile-label { display:block; color:var(--muted); font-size:12px; font-weight:600; }
+ .rp-wrap .rp-cell-value { min-width:0; }
+ .rp-wrap .rp-table td:last-child { border:0; grid-template-columns:minmax(0,1fr); }
+ .rp-wrap .rp-table td:last-child .rp-mobile-label { display:none; }
+ .rp-wrap .rp-review-btn { width:100%; }
+ .rp-wrap .rp-hotel, .rp-wrap .rp-room { display:block; white-space:normal; overflow:visible; -webkit-line-clamp:unset; }
+ .rp-wrap .rp-pill { white-space:normal; max-width:100%; }
+ .rp-wrap .rp-table td.rp-empty { display:block; padding:24px 8px !important; }
+}
+@container rp-content (max-width:360px) {
+ .rp-wrap .rp-stats { grid-template-columns:minmax(0,1fr); }
+ .rp-wrap .rp-table td { grid-template-columns:minmax(0,1fr); gap:4px; }
+}
+@media(max-width:600px) {
+ .rp-drawer { width:100%; max-width:100%; height:100dvh; }
+ .rp-drawer .rp-drawer-header { padding:14px; }
+ .rp-drawer .rp-drawer-body { padding:12px 12px calc(16px + env(safe-area-inset-bottom,0px)); }
+ .rp-drawer .rp-detail-section { padding:14px; }
+ .rp-drawer .rp-select, .rp-drawer .rp-note { font-size:16px; }
+}
+@media(max-width:380px) {
+ .rp-drawer .rp-price-grid, .rp-drawer .rp-detail-field { grid-template-columns:minmax(0,1fr); gap:5px; }
+}
+
 </style>
 @endsection
 
@@ -816,38 +871,38 @@
 
         <div class="rp-table-wrap">
 
-            <table class="rp-table">
+            <table class="rp-table" role="table">
 
-                <thead>
-                    <tr>
-                        <th>Request ID</th>
-                        <th>Customer</th>
-                        <th>Hotel / Room</th>
-                        <th>Price comparison</th>
-                        <th>Status</th>
-                        <th>Action</th>
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th role="columnheader" scope="col">Request ID</th>
+                        <th role="columnheader" scope="col">Customer</th>
+                        <th role="columnheader" scope="col">Hotel / Room</th>
+                        <th role="columnheader" scope="col">Price comparison</th>
+                        <th role="columnheader" scope="col">Status</th>
+                        <th role="columnheader" scope="col">Action</th>
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
 
                 @forelse($requests as $item)
 
-                    <tr>
+                    <tr role="row">
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Request ID</span><div class="rp-cell-value">
                             <span class="rp-id">
                                 {{ $item->request_no }}
                             </span>
-                        </td>
+                        </div></td>
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Customer</span><div class="rp-cell-value">
                             <div class="rp-customer">
                                 {{ $item->customer_name }}
                             </div>
-                        </td>
+                        </div></td>
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Hotel / Room</span><div class="rp-cell-value">
 
                             <div class="rp-hotel"
                                  title="{{ $item->hotel_name }}">
@@ -859,9 +914,9 @@
                                 {{ $item->room_name }}
                             </div>
 
-                        </td>
+                        </div></td>
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Price comparison</span><div class="rp-cell-value">
 
                             <div class="rp-current-price">
                                 Current:
@@ -875,18 +930,18 @@
                                 {{ number_format((float)$item->requested_price,2) }}
                             </div>
 
-                        </td>
+                        </div></td>
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Status</span><div class="rp-cell-value">
                             <span class="rp-pill"
                                   data-state="{{ $item->status }}">
 
                                 {{ ucwords(str_replace('_',' ',$item->status)) }}
 
                             </span>
-                        </td>
+                        </div></td>
 
-                        <td>
+                        <td role="cell"><span class="rp-mobile-label" aria-hidden="true">Action</span><div class="rp-cell-value">
 
                             <button
                                 type="button"
@@ -904,14 +959,14 @@
 
                             </button>
 
-                        </td>
+                        </div></td>
 
                     </tr>
 
                 @empty
 
-                    <tr>
-                        <td colspan="6" class="rp-empty">
+                    <tr role="row">
+                        <td role="cell" colspan="6" class="rp-empty">
                             No requests found.
                         </td>
                     </tr>

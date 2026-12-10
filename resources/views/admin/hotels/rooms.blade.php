@@ -11,7 +11,34 @@
         'ultra-all-inclusive' => 'Ultra All Inclusive', 'ultra_all_inclusive' => 'Ultra All Inclusive',
     ];
 @endphp
-<div class="mx-auto max-w-7xl space-y-6 px-4 py-6">
+<style>
+.hotel-room-selection { width:100%; min-width:0; box-sizing:border-box; container: room-selection / inline-size; overflow-wrap:anywhere; }
+.hotel-room-selection *, .hotel-room-selection *::before, .hotel-room-selection *::after { box-sizing:border-box; }
+.hotel-room-selection header, .hotel-room-selection section, .hotel-room-selection article { min-width:0; max-width:100%; }
+.hotel-room-selection .room-layout { display:flex; flex-wrap:nowrap; align-items:flex-start; gap:20px; }
+.hotel-room-selection .room-info { flex:1 1 0; min-width:0; }
+.hotel-room-selection .room-actions { flex:0 1 280px; width:280px; min-width:0; max-width:100%; }
+.hotel-room-selection .room-actions button, .hotel-room-selection .js-review-action a { min-height:44px; max-width:100%; white-space:normal; text-align:center; justify-content:center; overflow-wrap:anywhere; }
+.hotel-room-selection .js-prebook-feedback { max-width:100%; overflow-wrap:anywhere; }
+.hotel-room-selection .room-info span { max-width:100%; overflow-wrap:anywhere; }
+.hotel-room-selection a:focus-visible, .hotel-room-selection button:focus-visible { outline:2px solid #b7731e; outline-offset:3px; }
+.hotel-room-selection .hidden { display:none !important; }
+@container room-selection (max-width: 700px) {
+ .hotel-room-selection .room-layout { flex-direction:column; gap:16px; }
+ .hotel-room-selection .room-info, .hotel-room-selection .room-actions { flex:0 0 auto; width:100%; }
+ .hotel-room-selection .room-actions button, .hotel-room-selection .js-review-action a { display:flex; width:100%; }
+ .hotel-room-selection header, .hotel-room-selection article { padding:16px; }
+ .hotel-room-selection header h1 { font-size:22px; line-height:1.35; }
+ .hotel-room-selection .stay-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+}
+@container room-selection (max-width: 380px) {
+ .hotel-room-selection header, .hotel-room-selection article { padding:12px; }
+ .hotel-room-selection .stay-summary { grid-template-columns:minmax(0,1fr); }
+ .hotel-room-selection header h1 { font-size:20px; }
+}
+@media (max-width: 480px) { .hotel-room-selection { padding-inline:8px; } }
+</style>
+<div class="hotel-room-selection mx-auto max-w-7xl space-y-6 px-4 py-6">
     <a href="{{ url()->previous() }}" class="inline-flex items-center text-sm font-semibold text-[#02143C] hover:underline">← Back to hotel results</a>
 
     <header class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -20,7 +47,7 @@
         @if (!empty($hotel['location']))
             <p class="mt-2 text-sm text-slate-500">{{ $hotel['location'] }}</p>
         @endif
-        <div class="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
+        <div class="stay-summary mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
             <span><strong class="text-[#02143C]">Check-in:</strong> {{ $search['checkin'] ?? '—' }}</span>
             <span><strong class="text-[#02143C]">Check-out:</strong> {{ $search['checkout'] ?? '—' }}</span>
             <span><strong class="text-[#02143C]">Available rate options:</strong> {{ count($rooms) }}</span>
@@ -43,8 +70,8 @@
                 $package = $room['package'] ?? null;
             @endphp
             <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div class="flex flex-wrap items-start justify-between gap-5">
-                    <div class="min-w-0 flex-1 space-y-3">
+                <div class="room-layout flex flex-wrap items-start justify-between gap-5">
+                    <div class="room-info min-w-0 flex-1 space-y-3">
                         <div>
                             <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Rate option {{ $loop->iteration }}</p>
                             <h2 class="break-words text-lg font-bold text-[#02143C]">{{ $roomName !== '' ? $roomName : 'Room details pending' }}</h2>
@@ -70,7 +97,7 @@
                         @endif
                         <p class="text-xs text-slate-400">Cancellation and payment terms: pending supplier rate validation.</p>
                     </div>
-                    <div class="w-full sm:w-auto">
+                    <div class="room-actions w-full sm:w-auto">
                         <form class="js-prebook-form" method="POST" action="{{ route('admin.hotels.rooms.prebook', ['token' => $token]) }}">
                             @csrf
                             <input type="hidden" name="rate_index" value="{{ $room['rate_index'] }}">

@@ -435,3 +435,7 @@ Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
         Route::get('/check', [$controller,'check'])->name('check');
         Route::delete('/{hid}', [$controller,'destroy'])->whereNumber('hid')->name('destroy');
     });
+
+
+
+    require __DIR__.'/bank_topup_api.php';

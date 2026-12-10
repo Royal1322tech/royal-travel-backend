@@ -9,7 +9,44 @@ $directFixed = number_format((float) (old('level') === 'royal_direct' ? old('fix
 $companyCount = method_exists($companies, 'total') ? $companies->total() : $companies->count();
 @endphp
 
-<div class="mx-auto max-w-[1440px] space-y-7 pb-10">
+<style>
+.pc-page{container:pricing / inline-size;min-width:0;max-width:1440px;width:100%;overflow-wrap:anywhere}
+.pc-page *{box-sizing:border-box;min-width:0}
+.pc-page input:not([type=hidden]),.pc-page button{min-height:44px;max-width:100%}
+.pc-page .pc-overview{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pc-page .pc-overview>div{grid-column:auto}
+.pc-page .pc-direct{grid-template-columns:minmax(0,1fr) minmax(240px,300px)}
+.pc-page .pc-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pc-page .pc-scroll{max-width:100%;overflow-x:auto}
+.pc-page .pc-table{min-width:780px}
+.pc-page .pc-label{display:none}
+.pc-page nav{max-width:100%;overflow-x:auto}
+@container pricing (max-width:1000px){
+.pc-page .pc-overview{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pc-page .pc-overview>div:last-child{grid-column:1/-1}
+.pc-page .pc-direct{grid-template-columns:minmax(0,1fr)}
+}
+@container pricing (max-width:640px){
+.pc-page .pc-overview,.pc-page .pc-fields{grid-template-columns:minmax(0,1fr)}
+.pc-page header{flex-direction:column;align-items:flex-start}
+.pc-page section>div:first-child{flex-direction:column;align-items:flex-start;padding:16px}
+.pc-page section>form{padding:16px}
+.pc-page button{width:100%;white-space:normal}
+.pc-page .pc-scroll{padding:12px;overflow:visible}
+.pc-page .pc-table,.pc-page .pc-table tbody{display:block;width:100%;min-width:0}
+.pc-page .pc-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pc-page .pc-table tbody tr{display:block;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:12px;padding:12px;background:white}
+.pc-page .pc-table td{display:block;width:100%;padding:10px 0;text-align:left;border-bottom:1px solid #edf0f4}
+.pc-page .pc-table td:last-child{border-bottom:0}
+.pc-page .pc-label{display:block;font-size:11px;font-weight:700;color:#64748b;margin-bottom:7px}
+.pc-page .pc-table td[colspan]{text-align:center;padding:20px 8px}
+.pc-page .pc-table td:first-child .pc-label{display:none}
+.pc-page #direct-example-total{font-size:18px;text-align:right}
+}
+@container pricing (max-width:360px){.pc-page .pc-overview>div{padding:14px}.pc-page .pc-direct>div:last-child{padding:14px}}
+</style>
+
+<div class="pc-page mx-auto max-w-[1440px] space-y-7 pb-10">
     {{-- Page heading --}}
     <header class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -48,7 +85,7 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
     @endif
 
     {{-- Overview --}}
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="pc-overview grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div class="flex items-center justify-between">
                 <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Direct channel</p>
@@ -94,10 +131,10 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
             @csrf
             <input type="hidden" name="level" value="royal_direct">
 
-            <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+            <div class="pc-direct grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
                 <div>
                     <p class="mb-4 text-sm font-semibold text-slate-700">Markup configuration</p>
-                    <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="pc-fields grid gap-4 sm:grid-cols-2">
                         <div>
                             <label for="direct-percentage" class="mb-2 block text-xs font-semibold text-slate-600">Percentage markup</label>
                             <div class="relative">
@@ -155,18 +192,18 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
             <span class="inline-flex w-fit items-center rounded-full bg-[#EEF1F7] px-3 py-1.5 text-xs font-semibold text-[#02143C]">{{ number_format($companyCount) }} companies</span>
         </div>
 
-        <div class="overflow-x-auto px-5 pb-2 pt-2 sm:px-7">
-            <table class="w-full min-w-[780px] border-separate border-spacing-0 text-left text-sm">
-                <thead>
-                    <tr class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        <th scope="col" class="w-[28%] border-b border-slate-100 px-3 py-4">Company</th>
-                        <th scope="col" class="w-[21%] border-b border-slate-100 px-3 py-4">Royal markup %</th>
-                        <th scope="col" class="w-[21%] border-b border-slate-100 px-3 py-4">Fixed markup USD</th>
-                        <th scope="col" class="w-[12%] border-b border-slate-100 px-3 py-4">Version</th>
-                        <th scope="col" class="w-[18%] border-b border-slate-100 px-3 py-4 text-right">Action</th>
+        <div class="pc-scroll overflow-x-auto px-5 pb-2 pt-2 sm:px-7">
+            <table role="table" class="pc-table w-full min-w-[780px] border-separate border-spacing-0 text-left text-sm">
+                <thead role="rowgroup">
+                    <tr role="row" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <th role="columnheader" scope="col" class="w-[28%] border-b border-slate-100 px-3 py-4">Company</th>
+                        <th role="columnheader" scope="col" class="w-[21%] border-b border-slate-100 px-3 py-4">Royal markup %</th>
+                        <th role="columnheader" scope="col" class="w-[21%] border-b border-slate-100 px-3 py-4">Fixed markup USD</th>
+                        <th role="columnheader" scope="col" class="w-[12%] border-b border-slate-100 px-3 py-4">Version</th>
+                        <th role="columnheader" scope="col" class="w-[18%] border-b border-slate-100 px-3 py-4 text-right">Action</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                     @forelse ($companies as $company)
                     @php
                     $companyFormId = 'company-pricing-'. $company->id;
@@ -174,8 +211,8 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
                     $companyPercentage = $companyOld ? old('percentage', '0') : ($company->royal_rule['percentage'] ?? '0');
                    $companyFixed = number_format((float) ($companyOld ? old('fixed', '0') : ($company->royal_rule['fixed'] ?? '0')), 2, '.', '');
                     @endphp
-                    <tr class="group">
-                        <td class="border-b border-slate-100 px-3 py-4 align-middle">
+                    <tr role="row" class="group">
+                        <td role="cell" class="border-b border-slate-100 px-3 py-4 align-middle"><span class="pc-label" aria-hidden="true">Company</span>
                             <div class="flex items-center gap-3">
                                 <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EEF1F7] text-sm font-bold text-[#02143C]">
                                     {{ strtoupper(mb_substr($company->display_name ?: $company->legal_name, 0, 1)) }}
@@ -186,7 +223,7 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
                                 </div>
                             </div>
                         </td>
-                        <td class="border-b border-slate-100 px-3 py-4 align-middle">
+                        <td role="cell" class="border-b border-slate-100 px-3 py-4 align-middle"><span class="pc-label" aria-hidden="true">Royal markup %</span>
                             <form id="{{ $companyFormId }}" method="POST" action="{{ route('admin.pricing.save') }}">
                                 @csrf
                                 <input type="hidden" name="level" value="royal_b2b">
@@ -197,28 +234,28 @@ $companyCount = method_exists($companies, 'total') ? $companies->total() : $comp
                                 <span class="pointer-events-none absolute inset-y-0 end-3 flex items-center text-xs text-slate-400">%</span>
                             </div>
                         </td>
-                        <td class="border-b border-slate-100 px-3 py-4 align-middle">
+                        <td role="cell" class="border-b border-slate-100 px-3 py-4 align-middle"><span class="pc-label" aria-hidden="true">Fixed markup USD</span>
                             <div class="relative">
                                 <input form="{{ $companyFormId }}" aria-label="Royal fixed markup for {{ $company->legal_name }}" type="number" name="fixed" min="0" max="1000000" step="0.01" required value="{{ $companyFixed }}" class="w-full rounded-xl border border-slate-200 bg-white py-2.5 pe-14 ps-3 text-sm font-semibold text-[#02143C] outline-none focus:border-[#B7731E] focus:ring-2 focus:ring-[#B7731E]/10">
                                 <span class="pointer-events-none absolute inset-y-0 end-3 flex items-center text-[11px] font-semibold text-slate-400">USD</span>
                             </div>
                         </td>
-                        <td class="border-b border-slate-100 px-3 py-4 align-middle">
+                        <td role="cell" class="border-b border-slate-100 px-3 py-4 align-middle"><span class="pc-label" aria-hidden="true">Version</span>
                             @if ($company->royal_rule)
                             <span class="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">v{{ $company->royal_rule['version'] }}</span>
                             @else
                             <span class="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">New</span>
                             @endif
                         </td>
-                        <td class="border-b border-slate-100 px-3 py-4 text-right align-middle">
+                        <td role="cell" class="border-b border-slate-100 px-3 py-4 text-right align-middle"><span class="pc-label" aria-hidden="true">Action</span>
                             <button form="{{ $companyFormId }}" type="submit" class="inline-flex items-center justify-center rounded-xl border border-[#02143C] px-5 py-2.5 text-xs font-bold text-[#02143C] transition hover:bg-[#02143C] hover:text-white focus:outline-none focus:ring-2 focus:ring-[#B7731E] focus:ring-offset-2">
                                 Save Changes
                             </button>
                         </td>
                     </tr>
                     @empty
-                    <tr>
-                        <td colspan="5" class="px-4 py-12 text-center text-sm text-slate-500">No companies available for pricing setup.</td>
+                    <tr role="row">
+                        <td role="cell" colspan="5" class="px-4 py-12 text-center text-sm text-slate-500">No companies available for pricing setup.</td>
                     </tr>
                     @endforelse
                 </tbody>

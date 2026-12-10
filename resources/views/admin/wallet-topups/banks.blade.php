@@ -1,0 +1,7 @@
+@extends('admin.layouts.app')
+@section('title','Bank Accounts')
+@section('content')
+<h1 class="text-2xl font-bold">Bank Accounts</h1><p>Use fictional bank details only. USD sandbox.</p>
+@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach
+@foreach($banks->concat([null]) as $bank)<form method="POST" action="{{ route('admin.bank-accounts.save',$bank?->id ? ['id'=>$bank->id] : []) }}" style="background:white;padding:20px;margin:16px 0;border-radius:14px">@csrf<h2>{{ $bank ? 'Edit account' : 'Add account' }}</h2>@foreach(['bank_name','account_name','account_number','iban'] as $field)<label style="display:block;margin:10px 0">{{ ucfirst(str_replace('_',' ',$field)) }}<input style="display:block;width:100%;border:1px solid #ddd;padding:10px" required name="{{ $field }}" value="{{ $bank?->$field }}"></label>@endforeach<input type="hidden" name="is_active" value="0"><label><input type="checkbox" name="is_active" value="1" @checked($bank?->is_active)> Active</label><button style="background:#02143c;color:white;padding:10px;margin:10px">Save</button></form>@endforeach
+@endsection

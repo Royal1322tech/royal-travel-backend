@@ -519,45 +519,49 @@
     outline-offset: 3px;
 }
 
-/* Responsive */
-
-@media(max-width: 1000px) {
-    .gq-stats {
-        grid-template-columns: repeat(2,minmax(0,1fr));
-    }
+/* Responsive: based on available content width */
+.gq-page {width:100%;min-width:0;container: quotations / inline-size;}
+.gq-page .gq-table-scroll,.gq-page .gq-pagination {max-width:100%;min-width:0;overflow-x:auto;}
+.gq-page .gq-stat-number {overflow-wrap:anywhere;}
+.gq-page .gq-reference {white-space:normal;overflow-wrap:anywhere;}
+.gq-page .gq-btn,.gq-page .gq-review {min-height:44px;}
+.gq-page .gq-mobile-label {display:none;}
+.gq-page .gq-cell-value {min-width:0;overflow-wrap:anywhere;}
+@container quotations (max-width:1000px) {
+ .gq-page .gq-stats {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .gq-page .gq-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+ .gq-page .gq-search,.gq-page .gq-filter-select {min-width:0;}
 }
-
-@media(max-width: 600px) {
-    .gq-heading {
-        font-size: 22px;
-    }
-
-    .gq-stats {
-        gap: 10px;
-    }
-
-    .gq-card {
-        padding: 15px;
-    }
-
-    .gq-stat-number {
-        font-size: 24px;
-    }
-
-    .gq-search,
-    .gq-filter-select {
-        flex-basis: 100%;
-        min-width: 0;
-    }
-
-    .gq-table-card {
-        padding: 0;
-    }
-
-    .gq-table-header {
-        padding: 16px;
-    }
+@container quotations (max-width:640px) {
+ .gq-page .gq-heading {font-size:23px;}
+ .gq-page .gq-stats {gap:10px;}
+ .gq-page .gq-card {padding:14px;}
+ .gq-page .gq-stat-number {font-size:23px;}
+ .gq-page .gq-stat-top {flex-wrap:wrap;}
+ .gq-page .gq-search,.gq-page .gq-filter-select {grid-column:1/-1;}
+ .gq-page .gq-input,.gq-page .gq-select {font-size:16px;min-width:0;min-height:46px;}
+ .gq-page .gq-filters .gq-btn {width:100%;min-width:0;padding-inline:8px;}
+ .gq-page .gq-table-card {padding:0;border:0;background:transparent;box-shadow:none;overflow:visible;}
+ .gq-page .gq-table-header {padding:0 0 14px;}
+ .gq-page .gq-table-scroll {overflow:visible;}
+ .gq-page .gq-table,.gq-page .gq-table tbody {display:block;width:100%;min-width:0;}
+ .gq-page .gq-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;}
+ .gq-page .gq-table tbody tr {display:block;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;}
+ .gq-page .gq-table tbody td {display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);gap:10px;width:100%;padding:10px 0;white-space:normal;overflow-wrap:anywhere;text-align:start;}
+ .gq-page .gq-mobile-label {display:block;color:var(--muted);font-size:12px;font-weight:600;}
+ .gq-page .gq-cell-value {text-align:end;}
+ .gq-page .gq-destination,.gq-page .gq-count-item {justify-content:flex-end;white-space:normal;}
+ .gq-page .gq-date,.gq-page .gq-pill {white-space:normal;}
+ .gq-page .gq-table tbody td:first-child,.gq-page .gq-table tbody td:last-child,.gq-page .gq-table tbody td.gq-empty {display:block;}
+ .gq-page .gq-table tbody td:last-child {border-bottom:0;}
+ .gq-page .gq-review {width:100%;}
+ .gq-page .gq-pagination {padding:12px 2px;}
 }
+@container quotations (max-width:360px) {
+ .gq-page .gq-stats {grid-template-columns:minmax(0,1fr);}
+ .gq-page .gq-table tbody tr {padding:10px;}
+}
+@media(prefers-reduced-motion:reduce) {.gq-page .gq-btn,.gq-page .gq-review {transition:none;}}
 </style>
 
 <div class="gq-page">
@@ -814,39 +818,39 @@
 
         <div class="gq-table-scroll">
 
-            <table class="gq-table">
+            <table class="gq-table" role="table">
 
-                <thead>
+                <thead role="rowgroup">
 
-                    <tr>
-                        <th>Reference</th>
-                        <th>Agency / Contact</th>
-                        <th>Destination</th>
-                        <th>Travel dates</th>
-                        <th>Guests / Rooms</th>
-                        <th>Services</th>
-                        <th>Status</th>
-                        <th>Submitted</th>
-                        <th>Action</th>
+                    <tr role="row">
+                        <th scope="col" role="columnheader">Reference</th>
+                        <th scope="col" role="columnheader">Agency / Contact</th>
+                        <th scope="col" role="columnheader">Destination</th>
+                        <th scope="col" role="columnheader">Travel dates</th>
+                        <th scope="col" role="columnheader">Guests / Rooms</th>
+                        <th scope="col" role="columnheader">Services</th>
+                        <th scope="col" role="columnheader">Status</th>
+                        <th scope="col" role="columnheader">Submitted</th>
+                        <th scope="col" role="columnheader">Action</th>
                     </tr>
 
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
 
                 @forelse($rows as $row)
 
-                    <tr>
+                    <tr role="row">
 
                         {{-- Reference --}}
 
-                        <td>
+                        <td role="cell">
 
                             <a class="gq-reference"
                                title="{{ $row->request_no }}"
                                href="{{ route('admin.group-quotations.show',$row->id) }}">
 
-                                {{ \Illuminate\Support\Str::limit($row->request_no, 15) }}
+                                {{ $row->request_no }}
 
                             </a>
 
@@ -854,7 +858,7 @@
 
                         {{-- Agency and contact --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Agency / Contact</span><div class="gq-cell-value">
 
                             <div class="gq-company">
                                 {{ $row->agency_company ?? '—' }}
@@ -864,11 +868,11 @@
                                 {{ $row->name ?? '—' }}
                             </div>
 
-                        </td>
+                        </div></td>
 
                         {{-- Destination --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Destination</span><div class="gq-cell-value">
 
                             <div class="gq-destination">
 
@@ -889,11 +893,11 @@
 
                             </div>
 
-                        </td>
+                        </div></td>
 
                         {{-- Travel dates --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Travel dates</span><div class="gq-cell-value">
 
                             <div class="gq-date">
 
@@ -915,11 +919,11 @@
 
                             </div>
 
-                        </td>
+                        </div></td>
 
                         {{-- Passengers and rooms --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Guests / Rooms</span><div class="gq-cell-value">
 
                             <div class="gq-count-item">
 
@@ -964,11 +968,11 @@
 
                             </div>
 
-                        </td>
+                        </div></td>
 
                         {{-- Requested services --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Services</span><div class="gq-cell-value">
 
                             <span class="gq-service">
 
@@ -976,11 +980,11 @@
 
                             </span>
 
-                        </td>
+                        </div></td>
 
                         {{-- Status --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Status</span><div class="gq-cell-value">
 
                             <span class="gq-pill"
                                   data-state="{{ $row->status }}">
@@ -989,11 +993,11 @@
 
                             </span>
 
-                        </td>
+                        </div></td>
 
                         {{-- Submitted date --}}
 
-                        <td>
+                        <td role="cell"><span class="gq-mobile-label" aria-hidden="true">Submitted</span><div class="gq-cell-value">
 
                             <div class="gq-date"
                                  title="{{ $row->created_at }}">
@@ -1014,11 +1018,11 @@
 
                             @endif
 
-                        </td>
+                        </div></td>
 
                         {{-- Review action --}}
 
-                        <td>
+                        <td role="cell">
 
                             <a class="gq-review"
                                href="{{ route('admin.group-quotations.show',$row->id) }}">
@@ -1042,9 +1046,9 @@
 
                 @empty
 
-                    <tr>
+                    <tr role="row">
 
-                        <td colspan="9" class="gq-empty">
+                        <td colspan="9" class="gq-empty" role="cell">
 
                             <div class="gq-empty-icon">
 

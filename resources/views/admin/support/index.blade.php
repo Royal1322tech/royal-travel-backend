@@ -520,6 +520,50 @@
             padding: 14px;
         }
     }
+
+    /* Responsive to available dashboard content, not just viewport. */
+    .st-page { container: support-tickets / inline-size; width:100%; min-width:0; overflow-wrap:anywhere; }
+    .st-page .st-header > *, .st-page .st-panel, .st-page .st-filter-field { min-width:0; }
+    .st-page .st-filter-field { flex:1 1 230px; max-width:420px; }
+    .st-page .st-btn, .st-page .st-filter-field select, .st-page .st-view { min-height:44px; }
+    .st-page .st-count-icon { flex-shrink:0; }
+    .st-page .st-mobile-label { display:none; }
+    .st-page .st-table-wrap { max-width:100%; }
+    @container support-tickets (max-width:1000px) {
+        .st-page .st-table-wrap { max-height:none; overflow-x:auto; }
+        .st-page .st-table th, .st-page .st-table td:last-child { position:static; box-shadow:none; }
+    }
+    @container support-tickets (max-width:640px) {
+        .st-page .st-header { align-items:stretch; flex-direction:column; gap:12px; margin-bottom:16px; }
+        .st-page .st-header h1 { font-size:22px; }
+        .st-page .st-count { width:100%; min-width:0; }
+        .st-page .st-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:14px; gap:10px; }
+        .st-page .st-filter-field { grid-column:1/-1; width:100%; max-width:none; }
+        .st-page .st-btn { width:100%; padding:0 10px; }
+        .st-page .st-panel-header, .st-page .st-pagination { padding:14px; }
+        .st-page .st-table-wrap { overflow:visible; max-height:none; padding:12px; background:#f7f9fc; }
+        .st-page .st-table { display:block; min-width:0; width:100%; }
+        .st-page .st-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+        .st-page .st-table tbody { display:grid; gap:12px; }
+        .st-page .st-table tbody tr { display:block; min-width:0; border:1px solid var(--st-border); border-radius:12px; background:white; padding:12px; }
+        .st-page .st-table tbody td { display:grid; grid-template-columns:minmax(0, 38%) minmax(0,1fr); gap:10px; align-items:start; padding:10px 0; background:transparent; position:static; box-shadow:none; border-bottom:1px solid #edf0f4; min-width:0; }
+        .st-page .st-table tbody td:first-child, .st-page .st-table tbody td:last-child { display:block; }
+        .st-page .st-table tbody td:last-child { border-bottom:0; padding-bottom:0; }
+        .st-page .st-table tbody td.st-empty { display:block; padding:24px 8px!important; }
+        .st-page .st-mobile-label { display:block; font-size:12px; color:var(--st-muted); font-weight:600; }
+        .st-page .st-ticket-link, .st-page .st-booking, .st-page .st-status { white-space:normal; overflow-wrap:anywhere; }
+        .st-page .st-ticket-link { min-height:44px; }
+        .st-page .st-employee, .st-page .st-subject { min-width:0; max-width:100%; }
+        .st-page .st-status { justify-self:start; max-width:100%; }
+        .st-page .st-status::before { flex-shrink:0; }
+        .st-page .st-view { width:100%; }
+    }
+    @container support-tickets (max-width:360px) {
+        .st-page .st-table tbody td { grid-template-columns:1fr; gap:4px; }
+        .st-page .st-table-wrap { padding:8px; }
+    }
+    @media (prefers-reduced-motion:reduce) { .st-page * { transition:none; } }
+
 </style>
 
 <div class="st-page">
@@ -640,20 +684,20 @@
 
         <div class="st-table-wrap">
 
-            <table class="st-table">
+            <table class="st-table" role="table">
 
-                <thead>
-                    <tr>
-                        <th>Ticket ID</th>
-                        <th>Booking reference</th>
-                        <th>Employee</th>
-                        <th>Subject</th>
-                        <th>Status</th>
-                        <th>Action</th>
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th scope="col" role="columnheader">Ticket ID</th>
+                        <th scope="col" role="columnheader">Booking reference</th>
+                        <th scope="col" role="columnheader">Employee</th>
+                        <th scope="col" role="columnheader">Subject</th>
+                        <th scope="col" role="columnheader">Status</th>
+                        <th scope="col" role="columnheader">Action</th>
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
 
                     @forelse($tickets as $t)
 
@@ -675,9 +719,9 @@
                             };
                         @endphp
 
-                        <tr>
+                        <tr role="row">
 
-                            <td>
+                            <td role="cell">
 
                                 <a class="st-ticket-link"
                                    href="{{ route('admin.support.show',$t->id) }}">
@@ -704,7 +748,7 @@
 
                             </td>
 
-                            <td>
+                            <td role="cell"><span class="st-mobile-label" aria-hidden="true">Booking reference</span>
 
                                 <span class="st-booking">
                                     {{ $t->booking_no }}
@@ -712,7 +756,7 @@
 
                             </td>
 
-                            <td>
+                            <td role="cell"><span class="st-mobile-label" aria-hidden="true">Employee</span>
 
                                 <div class="st-employee">
 
@@ -731,7 +775,7 @@
 
                             </td>
 
-                            <td>
+                            <td role="cell"><span class="st-mobile-label" aria-hidden="true">Subject</span>
 
                                 <div class="st-subject" dir="auto">
                                     {{ $t->subject }}
@@ -739,7 +783,7 @@
 
                             </td>
 
-                            <td>
+                            <td role="cell"><span class="st-mobile-label" aria-hidden="true">Status</span>
 
                                 <span class="st-status st-{{ $stTone }}">
 
@@ -749,7 +793,7 @@
 
                             </td>
 
-                            <td>
+                            <td role="cell">
 
                                 <a class="st-view"
                                    href="{{ route('admin.support.show',$t->id) }}">
@@ -777,9 +821,9 @@
 
                     @empty
 
-                        <tr>
+                        <tr role="row">
 
-                            <td colspan="6" class="st-empty">
+                            <td role="cell" colspan="6" class="st-empty">
 
                                 <div class="st-empty-icon">
 

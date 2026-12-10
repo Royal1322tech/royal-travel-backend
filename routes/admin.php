@@ -488,6 +488,8 @@ require __DIR__.'/invoice_admin.php';
 
 require __DIR__.'/booking_mutation.php';
 
+require __DIR__.'/bank_topup_admin.php';
+
 Route::prefix('admin/contact-enquiries')->name('admin.contact-enquiries.')
     ->middleware(['auth', 'admin.permission:contact_enquiries.view'])->group(function () {
         $controller = \App\Http\Controllers\Admin\ContactEnquiryController::class;

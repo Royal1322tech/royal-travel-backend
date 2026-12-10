@@ -1,7 +1,35 @@
 @extends('admin.layouts.app')
 
 @section('content')
-<div class="mx-auto max-w-5xl space-y-6 px-4 py-6">
+<style>
+/* Scoped responsive layout for hotel booking review */
+.hotel-review { width:100%; min-width:0; container: hotel-review / inline-size; overflow-wrap:anywhere; }
+.hotel-review * { box-sizing:border-box; }
+.hotel-review fieldset, .hotel-review legend, .hotel-review form, .hotel-review section, .hotel-review .grid > div { min-width:0; max-width:100%; }
+.hotel-review input:not([type=radio]):not([type=checkbox]):not([type=hidden]), .hotel-review select { width:100%; min-width:0; max-width:100%; min-height:44px; }
+.hotel-review input[type=radio], .hotel-review input[type=checkbox] { flex-shrink:0; width:18px; height:18px; }
+.hotel-review [hidden] { display:none !important; }
+.hotel-review .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.hotel-review button[type=submit] { min-height:44px; max-width:100%; white-space:normal; }
+.hotel-review :focus-visible { outline:2px solid #b7731e; outline-offset:2px; }
+@container hotel-review (max-width:640px) {
+ .hotel-review .grid { grid-template-columns:minmax(0,1fr); gap:14px; }
+ .hotel-review .p-6 { padding:16px; }
+ .hotel-review .p-5 { padding:14px; }
+ .hotel-review .p-4 { padding:12px; }
+ .hotel-review h1 { font-size:21px; line-height:1.35; }
+ .hotel-review input:not([type=radio]):not([type=checkbox]):not([type=hidden]), .hotel-review select { font-size:16px; min-height:46px; }
+ .hotel-review button[type=submit] { width:100%; min-height:46px; }
+ .hotel-review fieldset .flex.flex-wrap { flex-direction:column; align-items:flex-start; gap:12px; }
+}
+@container hotel-review (max-width:360px) {
+ .hotel-review .p-6, .hotel-review .p-5 { padding:12px; }
+ .hotel-review fieldset { padding:10px; }
+ .hotel-review h1 { font-size:19px; }
+}
+</style>
+
+<div class="hotel-review mx-auto max-w-5xl space-y-6 px-4 py-6">
     {{-- Page heading --}}
     <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <p class="text-xs font-bold uppercase tracking-widest text-[#B7731E]">Hotel Management / Booking Review</p>

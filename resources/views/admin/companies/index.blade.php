@@ -236,6 +236,57 @@
             grid-template-columns: 1fr;
         }
     }
+
+    /* Responsive layout based on available content width */
+    .rc { width:100%; min-width:0; max-width:1600px; margin-inline:auto; container-type:inline-size; container-name:rc; }
+    .rc .rc-card, .rc .rc-grid, .rc .rc-filter, .rc .rc-head > div, .rc .rc-stat > div { min-width:0; }
+    .rc .rc-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .rc .rc-filter { grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)); }
+    .rc .rc-filter label, .rc .rc-filter input, .rc .rc-filter select { min-width:0; max-width:100%; }
+    .rc .rc-filter input, .rc .rc-filter select { min-height:44px; font:inherit; }
+    .rc .rc-icon { flex-shrink:0; }
+    .rc .rc-stat strong { overflow-wrap:anywhere; }
+    .rc .rc-btn { min-height:44px; max-width:100%; text-align:center; }
+    .rc .rc-tools { flex-wrap:wrap; }
+    .rc .rc-tools .rc-btn { min-width:44px; }
+    .rc .rc-scroll, .rc .rc-pagination { width:100%; min-width:0; max-width:100%; overflow-x:auto; }
+    .rc .rc-scroll table { min-width:900px; }
+    .rc .rc-scroll td { white-space:normal; overflow-wrap:anywhere; }
+    .rc .rc-alert { overflow-wrap:anywhere; }
+    .rc :focus-visible { outline:2px solid #b7731e; outline-offset:2px; }
+    .rc .rc-mobile-label { display:none; }
+    @container rc (max-width:1050px) {
+        .rc .rc-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .rc .rc-filter { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .rc .rc-filter label:first-child { grid-column:1/-1; }
+    }
+    @container rc (max-width:640px) {
+        .rc h1 { font-size:22px; }
+        .rc .rc-grid, .rc .rc-filter { grid-template-columns:minmax(0,1fr); gap:12px; }
+        .rc .rc-card { padding:14px; margin-top:14px; }
+        .rc .rc-grid .rc-card { margin-top:0; }
+        .rc .rc-grid { margin-top:14px; }
+        .rc .rc-head, .rc .rc-actions { flex-direction:column; align-items:stretch; }
+        .rc .rc-head > .rc-btn, .rc .rc-actions > .rc-btn { width:100%; }
+        .rc .rc-filter input, .rc .rc-filter select { font-size:16px; }
+        .rc .rc-scroll { overflow:visible; }
+        .rc .rc-scroll table, .rc .rc-scroll tbody { display:block; width:100%; min-width:0; }
+        .rc .rc-scroll thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+        .rc .rc-scroll tbody tr { display:block; border:1px solid #e5e7eb; border-radius:10px; padding:12px; margin-bottom:12px; }
+        .rc .rc-scroll tbody td { display:grid; grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr); gap:10px; padding:10px 0; text-align:start; }
+        .rc .rc-scroll tbody td:first-child, .rc .rc-scroll tbody td[colspan] { display:block; }
+        .rc .rc-scroll tbody td:last-child { border-bottom:0; }
+        .rc .rc-scroll tbody tr:hover td { background:transparent; }
+        .rc .rc-mobile-label { display:block; color:#64748b; font-size:12px; font-weight:600; }
+        .rc .rc-cell-value { min-width:0; overflow-wrap:anywhere; }
+        .rc .rc-tools { justify-content:flex-start; }
+        .rc .rc-badge { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+    }
+    @container rc (max-width:360px) {
+        .rc .rc-card { padding:12px; }
+        .rc .rc-scroll tbody td { grid-template-columns:minmax(0,1fr); gap:4px; }
+    }
+
 </style>
 
 <div class="rc">
@@ -471,11 +522,11 @@
 
         <div class="rc-scroll">
 
-            <table>
+            <table role="table">
 
-                <thead>
+                <thead role="rowgroup">
 
-                    <tr>
+                    <tr role="row">
 
                         @foreach([
                             'Company',
@@ -488,7 +539,7 @@
                             'Actions'
                         ] as $heading)
 
-                            <th>{{ $heading }}</th>
+                            <th scope="col" role="columnheader">{{ $heading }}</th>
 
                         @endforeach
 
@@ -496,15 +547,15 @@
 
                 </thead>
 
-                <tbody>
+                <tbody role="rowgroup">
 
                     @forelse($companies as $company)
 
-                        <tr>
+                        <tr role="row">
 
                             {{-- Company Name --}}
 
-                            <td>
+                            <td role="cell">
                                 <strong>
                                     {{ $company->display_name ?: $company->legal_name }}
                                 </strong>
@@ -518,25 +569,25 @@
 
                             {{-- Registration Number --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Registration</span><div class="rc-cell-value">
                                 {{ $company->registration_no }}
-                            </td>
+                            </div></td>
 
                             {{-- Country --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Country</span><div class="rc-cell-value">
                                 {{ $company->country_code }}
-                            </td>
+                            </div></td>
 
                             {{-- Business Type --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Business Type</span><div class="rc-cell-value">
                                 {{ ucwords(str_replace('_', ' ', $company->business_type ?? '—')) }}
-                            </td>
+                            </div></td>
 
                             {{-- Account Type --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Account Type</span><div class="rc-cell-value">
 
                                 @if(is_null($company->is_personal_account))
 
@@ -558,11 +609,11 @@
 
                                 @endif
 
-                            </td>
+                            </div></td>
 
                             {{-- Company Status --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Status</span><div class="rc-cell-value">
 
                                 <span class="rc-badge rc-{{ $company->status }}">
 
@@ -572,17 +623,17 @@
 
                                 </span>
 
-                            </td>
+                            </div></td>
 
                             {{-- Registration Date --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Registered Date</span><div class="rc-cell-value">
                                 {{ $company->created_at?->format('d M Y') ?? '—' }}
-                            </td>
+                            </div></td>
 
                             {{-- Actions --}}
 
-                            <td>
+                            <td role="cell"><span class="rc-mobile-label" aria-hidden="true">Actions</span><div class="rc-cell-value">
 
                                 <div class="rc-tools">
 
@@ -626,15 +677,15 @@
 
                                 </div>
 
-                            </td>
+                            </div></td>
 
                         </tr>
 
                     @empty
 
-                        <tr>
+                        <tr role="row">
 
-                            <td colspan="8"
+                            <td role="cell" colspan="8"
                                 style="text-align:center;padding:40px">
 
                                 No companies found.
@@ -659,7 +710,7 @@
 
         @if($companies->hasPages())
 
-            <div style="margin-top:18px">
+            <div class="rc-pagination" style="margin-top:18px">
 
                 {{ $companies->withQueryString()->links() }}
 

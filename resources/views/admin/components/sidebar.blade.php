@@ -28,15 +28,57 @@
             ['Suppliers', 'admin.suppliers.index', 'suppliers.view', 'suppliers', 'truck'],
         ],
 
-        'Finance' => [
-            ['Company Finance', 'admin.companies.finance.index', 'companies.view', 'company-finance', 'wallet'],
+       'Finance' => [
 
-            ['Pricing & Commissions', 'admin.pricing.index', 'pricing.royal.manage', 'pricing', 'percent'],
+    [
+        'Company Finance',
+        'admin.companies.finance.index',
+        'companies.view',
+        'company-finance',
+        'wallet'
+    ],
 
-            ['Exchange Rates', 'admin.exchange-rates.index', 'fx.view', 'exchange-rates', 'exchange'],
+    [
+        'Bank Accounts',
+        'admin.bank-accounts.index',
+        'bank_accounts.manage',
+        'bank-accounts',
+        'wallet'
+    ],
 
-            ['Loyalty Points', 'admin.loyalty.index', 'loyalty.view', 'loyalty', 'star'],
-        ],
+    [
+        'Wallet Top-up Requests',
+        'admin.wallet-topups.index',
+        'wallet_topups.view',
+        'wallet-topups',
+        'wallet'
+    ],
+
+    [
+        'Pricing & Commissions',
+        'admin.pricing.index',
+        'pricing.royal.manage',
+        'pricing',
+        'percent'
+    ],
+
+    [
+        'Exchange Rates',
+        'admin.exchange-rates.index',
+        'fx.view',
+        'exchange-rates',
+        'exchange'
+    ],
+
+    [
+        'Loyalty Points',
+        'admin.loyalty.index',
+        'loyalty.view',
+        'loyalty',
+        'star'
+    ],
+
+],
 
         'Administration' => [
             ['Users Management', 'admin.users.index', 'users.view', 'users', 'users'],
@@ -206,9 +248,140 @@
     outline: 2px solid #b7731e;
     outline-offset: -3px;
 }
+
+/* Responsive sidebar: desktop layout remains controlled by the parent. */
+.rt-sidebar { min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; }
+.rt-sidebar .rt-sidebar-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.rt-sidebar .rt-nav-link > span:nth-child(2),
+.rt-sidebar .rt-sidebar-profile { min-width: 0; overflow-wrap: anywhere; }
+.rt-sidebar .rt-sidebar-bottom { flex-shrink: 0; }
+.rt-mobile-menu, .rt-mobile-backdrop, .rt-mobile-close { display: none; }
+@media (max-width: 1199px) {
+    .rt-mobile-menu, .rt-mobile-close {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-width: 44px; min-height: 44px; border: 1px solid #e3e8ef;
+        border-radius: 9px; background: #fff; color: #02143c; cursor: pointer;
+        font: inherit;
+    }
+    .rt-mobile-menu { position: fixed; inset-inline-start: 12px; bottom: 16px; z-index: 1000; padding: 0 14px; gap: 8px; box-shadow: 0 3px 16px #02143c22; }
+    .rt-sidebar#rt-admin-sidebar {
+        position: fixed; inset-block: 0; inset-inline-start: 0; inset-inline-end: auto;
+        width: min(300px, 88vw); max-width: 88vw; height: 100vh; height: 100dvh;
+        margin: 0; z-index: 1002; background: #fff; overflow: hidden;
+        visibility: hidden; transform: translateX(-105%);
+        transition: transform .2s ease, visibility .2s;
+    }
+    [dir="rtl"] .rt-sidebar#rt-admin-sidebar { transform: translateX(105%); }
+    .rt-sidebar#rt-admin-sidebar.is-mobile-open { visibility: visible; transform: translateX(0); }
+    .rt-mobile-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; background: #02143c66; z-index: 1001; border: 0; }
+    .rt-mobile-close { position: absolute; top: 8px; inset-inline-end: 8px; z-index: 1; font-size: 24px; }
+    .rt-sidebar .rt-brand { padding: 14px 12px; }
+    .rt-sidebar .rt-brand-logo { width: 76px; height: 76px; min-width: 76px; max-width: 76px; }
+    .rt-sidebar .rt-sidebar-nav { padding: 8px 10px 14px; }
+    .rt-sidebar .rt-nav-group { margin-bottom: 14px; }
+    .rt-sidebar .rt-nav-link { min-height: 44px; }
+    body.rt-sidebar-open { overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rt-sidebar#rt-admin-sidebar, .rt-sidebar .rt-nav-link { transition: none; }
+}
+
+/* Fix sidebar navigation on all screen sizes */
+
+.rt-sidebar#rt-admin-sidebar {
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+}
+
+.rt-sidebar#rt-admin-sidebar .rt-sidebar-nav {
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+
+    flex: 1 1 auto;
+
+    overflow-x: hidden;
+    overflow-y: auto;
+
+    columns: auto !important;
+    gap: 0;
+}
+
+.rt-sidebar#rt-admin-sidebar .rt-nav-group {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0;
+    flex: 0 0 auto;
+}
+
+.rt-sidebar#rt-admin-sidebar .rt-nav-heading {
+    display: block !important;
+    width: 100%;
+}
+
+.rt-sidebar#rt-admin-sidebar .rt-nav-link {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center;
+
+    width: 100% !important;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+.rt-sidebar#rt-admin-sidebar .rt-nav-link > span:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Mobile & Tablet */
+
+@media (max-width: 1199px) {
+
+    .rt-sidebar#rt-admin-sidebar {
+        width: min(300px, 88vw) !important;
+        height: 100dvh;
+        overflow: hidden;
+    }
+
+    .rt-sidebar#rt-admin-sidebar .rt-sidebar-nav {
+        padding: 10px 12px;
+    }
+
+    .rt-sidebar#rt-admin-sidebar .rt-nav-group {
+        margin-bottom: 18px;
+    }
+
+    .rt-sidebar#rt-admin-sidebar .rt-nav-link {
+        min-height: 44px;
+        font-size: 14px;
+        padding: 10px 12px;
+        gap: 10px;
+    }
+
+    .rt-sidebar#rt-admin-sidebar .rt-sidebar-bottom {
+        flex-shrink: 0;
+        width: 100%;
+    }
+}
+
 </style>
 
-<aside class="rt-sidebar" aria-label="Admin navigation">
+<button type="button" class="rt-mobile-menu" id="rt-mobile-menu" aria-controls="rt-admin-sidebar" aria-expanded="false">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    Menu
+</button>
+<div class="rt-mobile-backdrop" id="rt-mobile-backdrop" hidden aria-hidden="true"></div>
+<aside class="rt-sidebar" id="rt-admin-sidebar" aria-label="Admin navigation">
+    <button type="button" class="rt-mobile-close" id="rt-mobile-close" aria-label="Close navigation">&times;</button>
 
     <a href="{{ route('admin.dashboard') }}"
    class="rt-brand"
@@ -350,3 +523,41 @@
     </div>
 
 </aside>
+
+<script>
+(() => {
+    const sidebar = document.getElementById('rt-admin-sidebar');
+    const menu = document.getElementById('rt-mobile-menu');
+    const close = document.getElementById('rt-mobile-close');
+    const backdrop = document.getElementById('rt-mobile-backdrop');
+    const mobile = window.matchMedia('(max-width: 1199px)');
+    if (!sidebar || !menu || !close || !backdrop) return;
+
+    function setOpen(open, restoreFocus = true) {
+        open = open && mobile.matches;
+        sidebar.classList.toggle('is-mobile-open', open);
+        document.body.classList.toggle('rt-sidebar-open', open);
+        menu.setAttribute('aria-expanded', String(open));
+        backdrop.hidden = !open;
+        sidebar.inert = mobile.matches && !open;
+        if (open) close.focus();
+        else if (restoreFocus && mobile.matches) menu.focus();
+    }
+    menu.addEventListener('click', () => setOpen(true));
+    close.addEventListener('click', () => setOpen(false));
+    backdrop.addEventListener('click', () => setOpen(false));
+    mobile.addEventListener('change', () => setOpen(false, false));
+    document.addEventListener('keydown', event => {
+        if (!sidebar.classList.contains('is-mobile-open')) return;
+        if (event.key === 'Escape') { event.preventDefault(); setOpen(false); }
+        if (event.key === 'Tab') {
+            const items = [...sidebar.querySelectorAll('a[href], button:not([disabled])')].filter(el => el.getClientRects().length);
+            const first = items[0], last = items[items.length - 1];
+            if (!first) return;
+            if (event.shiftKey && (document.activeElement === first || !sidebar.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && (document.activeElement === last || !sidebar.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+        }
+    });
+    setOpen(false, false);
+})();
+</script>
