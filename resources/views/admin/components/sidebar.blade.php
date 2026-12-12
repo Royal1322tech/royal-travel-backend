@@ -459,6 +459,10 @@
                             }
                         @endphp
 
+                        @if($item[1] === 'admin.wallet-topups.index' && (!config('bank_topup.enabled') || app()->environment('production') || config('services.ratehawk.environment') !== 'sandbox'))
+                            <span class="rt-nav-link" aria-disabled="true">Wallet Top-up Requests — unavailable (Sandbox mock disabled)</span>
+                            @continue
+                        @endif
                         <a
                             href="{{ route($item[1]) }}"
                             @class([

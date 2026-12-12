@@ -14,7 +14,9 @@ Route::prefix('admin/wallet-topups')->name('admin.wallet-topups.')->middleware([
  })->whereUuid('id')->name('receipt');
  Route::post('/{id}/review',function(Request $r,string $id,BankTopupService $s){BankTopupService::enabled();$d=$r->validate(['decision'=>'required|in:approve,reject','reason'=>'required_if:decision,reject|nullable|string|max:2000']);$s->review($id,$r->user()->id,$d['decision']==='approve',$d['reason']??null);return back()->with('success','Decision recorded.');})->whereUuid('id')->middleware(['admin.permission:wallet_topups.manage','throttle:10,1'])->name('review');
 });
-Route::prefix('admin/bank-accounts')->name('admin.bank-accounts.')->middleware(['auth','admin.permission:bank_accounts.manage'])->group(function(){
- Route::get('/',function(){BankTopupService::enabled();return view('admin.wallet-topups.banks',['banks'=>DB::table('rt_bank_accounts')->orderBy('id')->get()]);})->name('index');
- Route::post('/{id?}',function(Request $r,?int $id=null){BankTopupService::enabled();$d=$r->validate(['bank_name'=>'required|string|max:255','account_name'=>'required|string|max:255','account_number'=>'required|string|max:255','iban'=>'required|string|max:255','is_active'=>'required|boolean']);$d['currency']='USD';$d['updated_at']=now();if($id){DB::table('rt_bank_accounts')->where('id',$id)->firstOrFail();DB::table('rt_bank_accounts')->where('id',$id)->update($d);}else{DB::table('rt_bank_accounts')->insert($d+['created_at'=>now()]);}return back();})->whereNumber('id')->name('save');
-});
+Route::prefix('admin/bank-accounts')->name('admin.bank-accounts.')
+    ->middleware(['auth', 'admin.permission:bank_accounts.manage'])->group(function () {
+        Route::get('/', [\App\Http\Controllers\Admin\BankAccountController::class, 'index'])->name('index');
+        Route::post('/{id?}', [\App\Http\Controllers\Admin\BankAccountController::class, 'save'])
+            ->whereNumber('id')->name('save');
+    });
