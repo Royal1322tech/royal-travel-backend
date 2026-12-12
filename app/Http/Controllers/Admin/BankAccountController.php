@@ -21,25 +21,10 @@ final class BankAccountController extends Controller
             'bank_name' => 'required|string|max:255',
             'account_name' => 'required|string|max:255',
             'account_number' => 'required|string|max:255',
-            'iban' => 'nullable|string|max:255',
-            'swift' => ['nullable', 'string', 'max:32', function ($attribute, $value, $fail) {
-                if (!\App\Services\Finance\BankTransferFunding::validSwift($value)) {
-                    $fail('SWIFT must contain 8 or 11 valid BIC characters. Confirm the supplied value with the business.');
-                }
-            }],
-            'currency' => 'sometimes|in:USD,EGP',
-            'details_confirmed' => 'sometimes|boolean',
+            'iban' => 'required|string|max:255',
             'is_active' => 'required|boolean',
         ]);
-        $data['currency'] = $data['currency'] ?? 'USD';
-        $data['swift'] = $data['swift'] ?? null;
-        $data['iban'] = $data['iban'] ?? null;
-        $data['details_confirmed'] = (bool) ($data['details_confirmed'] ?? false);
-        if ($data['is_active'] && (!$data['details_confirmed'] || $data['currency'] !== 'USD')) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'is_active' => 'Only business-confirmed USD accounts can be activated for funding.',
-            ]);
-        }
+        $data['currency'] = 'USD';
 
         DB::transaction(function () use ($request, $id, $data) {
             $before = null;

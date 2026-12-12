@@ -90,38 +90,3 @@ Artisan::command('contact-enquiries:notify {--retry=} {--verified-not-delivered}
     $service->deliverPending();
 })->purpose('Deliver stored Royal contact enquiry notifications');
 Schedule::command('contact-enquiries:notify')->everyMinute()->withoutOverlapping(15);
-
-// Durable database notification retry, independent of all business queues.
-Artisan::command('bank-transfers:notify', function () {
-    app(\App\Services\Finance\BankTransferNotices::class)->pending();
-})->purpose('Retry bank transfer in-app notices without financial operations');
-Schedule::command('bank-transfers:notify')->everyMinute()->withoutOverlapping(15);
-
-Artisan::command('bank-transfers:provision {--apply}', function () {
-    $invalid = false;
-    foreach (config('bank_transfer.accounts') as $key => $account) {
-        $valid = \App\Services\Finance\BankTransferFunding::validSwift($account['swift']);
-        $this->line($key.($valid ? ': SWIFT format valid.' : ': SWIFT format invalid; business confirmation required.'));
-        $invalid = $invalid || !$valid;
-    }
-    if (!$this->option('apply')) {
-        $this->line('Preview only. No account records changed.');
-        return $invalid ? 1 : 0;
-    }
-    \Illuminate\Support\Facades\DB::transaction(function () {
-        // Serialize provisioning, preserve any account already edited through Admin.
-        \Illuminate\Support\Facades\DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['bank-transfer-provision']);
-        foreach (config('bank_transfer.accounts') as $key => $account) {
-            $exists = \Illuminate\Support\Facades\DB::table('rt_bank_accounts')
-                ->where('provision_key', $key)->orWhere(fn ($q) => $q
-                    ->where('account_number', $account['account_number'])->where('currency', $account['currency']))->exists();
-            if (!$exists) {
-                \Illuminate\Support\Facades\DB::table('rt_bank_accounts')->insert($account + [
-                    'provision_key' => $key, 'is_active' => false, 'details_confirmed' => false,
-                    'created_at' => now(), 'updated_at' => now(),
-                ]);
-            }
-        }
-    });
-    $this->line('Missing records provisioned inactive. Existing records preserved.');
-})->purpose('Preview or explicitly provision inactive Royal bank accounts');
