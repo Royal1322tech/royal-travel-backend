@@ -58,7 +58,7 @@ final class BankAccountManagementTest extends TestCase
     private function fields(): array
     {
         return ['bank_name' => '<script>bank</script>', 'account_name' => 'Synthetic',
-            'account_number' => 'TEST-123', 'iban' => 'TEST-IBAN', 'is_active' => true];
+            'account_number' => 'TEST-123', 'iban' => 'TEST-IBAN', 'is_active' => true, 'details_confirmed' => true];
     }
 
     public function test_authorized_management_is_audited_and_cannot_move_money_or_confirm_bookings(): void
@@ -67,7 +67,7 @@ final class BankAccountManagementTest extends TestCase
         $tables = ['rt_bookings', 'rt_b2b_finance_accounts', 'rt_wallet_topup_requests', 'rt_b2b_finance_entries'];
         // Compare persisted records as well as preventing calls to financial/provider services.
         $before = array_map(fn ($table) => DB::table($table)->get()->toJson(), $tables);
-        $this->get('/admin/bank-accounts')->assertOk()->assertSee('Sandbox wallet top-ups are disabled.');
+        $this->get('/admin/bank-accounts')->assertOk()->assertSee('Bank transfer funding is disabled.');
         $this->post('/admin/bank-accounts', $this->fields())->assertRedirect();
         $id = DB::table('rt_bank_accounts')->where('account_number', 'TEST-123')->value('id');
         $this->post('/admin/bank-accounts/'.$id, ['bank_name' => 'Updated'] + $this->fields())->assertRedirect();
@@ -98,7 +98,7 @@ final class BankAccountManagementTest extends TestCase
     {
         $this->admin();
         $this->postJson('/admin/bank-accounts', ['bank_name' => str_repeat('x', 256)])->assertUnprocessable()
-            ->assertJsonValidationErrors(['bank_name', 'account_name', 'account_number', 'iban', 'is_active']);
+            ->assertJsonValidationErrors(['bank_name', 'account_name', 'account_number', 'is_active']);
         $this->post('/admin/bank-accounts', $this->fields())->assertRedirect();
         $this->get('/admin/bank-accounts')->assertOk()
             ->assertSee('&lt;script&gt;bank&lt;/script&gt;', false)
@@ -122,9 +122,9 @@ final class BankAccountManagementTest extends TestCase
             'role_id' => DB::table('rt_roles')->where('portal', 'b2b')->where('code', 'company_admin')->value('id'),
         ]);
         $this->withToken($user->createToken('test', ['b2b:access', "company:$company"])->plainTextToken);
-        $this->getJson('/api/v1/b2b/wallet-topups/bank-accounts')->assertForbidden()->assertJsonPath('message', 'Mock bank transfer disabled.');
-        $this->postJson('/api/v1/b2b/wallet-topups/instructions', [])->assertForbidden()->assertJsonPath('message', 'Mock bank transfer disabled.');
-        $this->postJson('/api/v1/b2b/wallet-topups/'.Str::uuid().'/submit', [])->assertForbidden()->assertJsonPath('message', 'Mock bank transfer disabled.');
+        $this->getJson('/api/v1/b2b/wallet-topups/bank-accounts')->assertForbidden()->assertJsonPath('message', 'Bank transfer funding is unavailable.');
+        $this->postJson('/api/v1/b2b/wallet-topups/instructions', [])->assertForbidden()->assertJsonPath('message', 'Bank transfer funding is unavailable.');
+        $this->postJson('/api/v1/b2b/wallet-topups/'.Str::uuid().'/submit', [])->assertForbidden()->assertJsonPath('message', 'Bank transfer funding is unavailable.');
         $this->assertDatabaseCount('rt_wallet_topup_requests', 0);
         Bus::assertNothingDispatched();
     }
@@ -133,7 +133,7 @@ final class BankAccountManagementTest extends TestCase
     {
         $this->admin();
         $id = (string) Str::uuid();
-        $this->get('/admin/wallet-topups')->assertForbidden();
+        $this->get('/admin/wallet-topups')->assertOk()->assertSee('Funding is disabled.');
         $this->post('/admin/wallet-topups/'.$id.'/review', ['decision' => 'approve'])->assertForbidden();
         foreach ([
             fn () => app(BankTopupService::class)->instructions($id, 1, []),

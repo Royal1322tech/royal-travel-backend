@@ -27,7 +27,7 @@ final class BankTopupService {
  public function review(string $id,int $actor,bool $approve,?string $reason): void {
   self::enabled();
   DB::transaction(function()use($id,$actor,$approve,$reason){
-   $r=DB::table('rt_wallet_topup_requests')->where('id',$id)->lockForUpdate()->firstOrFail();$target=$approve?'approved':'rejected';if($r->status===$target)return;abort_unless($r->status==='pending',409,'Request already reviewed or not submitted.');
+   $r=DB::table('rt_wallet_topup_requests')->where('id',$id)->whereNull('workflow_version')->lockForUpdate()->firstOrFail();$target=$approve?'approved':'rejected';if($r->status===$target)return;abort_unless($r->status==='pending',409,'Request already reviewed or not submitted.');
    if($approve) app(B2BFinanceService::class)->apply($r->company_id,(string)$actor,['type'=>'wallet_topup','amount_cents'=>(int)$r->amount_cents,'reference'=>$r->reference,'reason'=>'Mock bank transfer '.$r->reference]);
    DB::table('rt_wallet_topup_requests')->where('id',$id)->update(['status'=>$target,'reviewed_by'=>$actor,'reviewed_at'=>now(),'rejection_reason'=>$approve?null:$reason,'confirmation_state'=>$approve&&$r->booking_id?'queued':null,'updated_at'=>now()]);
    if($approve&&$r->booking_id) ResumeHotelAfterTopup::dispatch($id)->afterCommit();
