@@ -7,6 +7,7 @@ use App\Jobs\ResumeHotelAfterTopup;
 final class BankTopupService {
  public static function enabled(): void {abort_unless(config('bank_topup.enabled') && !app()->environment('production') && config('services.ratehawk.environment')==='sandbox',403,'Mock bank transfer disabled.');}
  public function instructions(string $company,int $user,array $d): object {
+  self::enabled();
   return DB::transaction(function() use($company,$user,$d){
    DB::table('rt_companies')->where('id',$company)->lockForUpdate()->firstOrFail();
    $q=DB::table('rt_wallet_topup_requests')->where('company_id',$company)->where('user_id',$user)->where('request_key',$d['request_key']);
@@ -24,6 +25,7 @@ final class BankTopupService {
   },3);
  }
  public function review(string $id,int $actor,bool $approve,?string $reason): void {
+  self::enabled();
   DB::transaction(function()use($id,$actor,$approve,$reason){
    $r=DB::table('rt_wallet_topup_requests')->where('id',$id)->lockForUpdate()->firstOrFail();$target=$approve?'approved':'rejected';if($r->status===$target)return;abort_unless($r->status==='pending',409,'Request already reviewed or not submitted.');
    if($approve) app(B2BFinanceService::class)->apply($r->company_id,(string)$actor,['type'=>'wallet_topup','amount_cents'=>(int)$r->amount_cents,'reference'=>$r->reference,'reason'=>'Mock bank transfer '.$r->reference]);

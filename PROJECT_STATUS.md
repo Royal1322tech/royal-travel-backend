@@ -127,3 +127,8 @@
 - Based on main 85487ea; Staging baseline 3288a52. Reproduced 2 failures on unchanged main. Restored Company Portal Markup link and made sidebar route/permission assertions whitespace-independent. Focused 15 tests/254 assertions pass. Preserve merged Admin presentation changes.
 - Pending bank-transfer mock migrations are additive; feature stays disabled (flag absent). No default/business queue consumer or financial operation is enabled.
 - Handoff: docs/latest-backend-integration-handoff.md. Full CI/build and deployment evidence pending.
+
+## Admin bank-account separation — 2026-12-12
+- Root cause: both metadata-only bank management routes called the Sandbox wallet-topup gate. Replaced only those closures with BankAccountController under unchanged bank_accounts.manage/Admin authentication, validation and USD behavior. Existing rt_admin_audit_logs now records actor, target and changed field names transactionally, excluding bank identifiers.
+- BANK_TOPUP_MOCK_ENABLED stays false. Submission/review routes keep their gates; instructions/review service entry points also enforce the gate. Bank page explains disabled financial operations and navigation marks Wallet Top-up Requests unavailable. No API contract or migration change.
+- PASS on isolated PostgreSQL with synthetic data: 9 tests /115 assertions, including authorized/unauthorized/wrong-portal access, validation/escaping, audit history, disabled B2B submit/admin approval/direct-service calls, unchanged finance account/ledger/booking records and no dispatched jobs. Staging release approved; no live bank data edits or financial operations. Local files include BankAccountController and BankAccountManagementTest plus bank routes/service/views; earlier uncommitted handoff work preserved.
