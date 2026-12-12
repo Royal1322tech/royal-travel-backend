@@ -62,7 +62,7 @@ final class AdminSidebarAccessTest extends TestCase
     {
         $blade = file_get_contents(resource_path('views/admin/components/sidebar.blade.php'));
         foreach (self::SIDEBAR as [$label, $route, $permission]) {
-            $this->assertStringContainsString("'{$route}', '{$permission}'", $blade, $label);
+            $this->assertMatchesRegularExpression("/".preg_quote("'{$route}'", "/")."\\s*,\\s*".preg_quote("'{$permission}'", "/")."/", $blade, $label);
         }
     }
 
