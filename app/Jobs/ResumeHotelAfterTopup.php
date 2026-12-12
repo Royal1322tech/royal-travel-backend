@@ -15,7 +15,7 @@ final class ResumeHotelAfterTopup implements ShouldQueue {
  public int $tries=1;
  public function __construct(public string $topupId){}
  public function handle(): void {
-  $r=DB::table('rt_wallet_topup_requests')->where('id',$this->topupId)->whereNull('workflow_version')->where('status','approved')->firstOrFail();
+  $r=DB::table('rt_wallet_topup_requests')->where('id',$this->topupId)->where('status','approved')->firstOrFail();
   $state='manual_review';
   try {
    BankTopupService::enabled();

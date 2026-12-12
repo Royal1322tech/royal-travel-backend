@@ -1,22 +1,10 @@
 @extends('admin.layouts.app')
 @section('title','Wallet Top-up Requests')
 @section('content')
-<h1 class="text-2xl font-bold">Wallet Top-up Requests</h1>
-<p>Pending finance review: {{ $pending }}</p>
-<p>A receipt is not proof of received funds. Verify funds independently before approval. Booking confirmation remains a separate customer action.</p>
-@if(!config('bank_transfer.enabled'))<p role="status">Funding is disabled. Existing requests remain visible; financial decisions are unavailable.</p>@endif
+<h1 class="text-2xl font-bold">Wallet Top-up Requests</h1><p>Sandbox only — simulated bank transfers.</p>
 @if(session('success'))<p>{{ session('success') }}</p>@endif
-<form method="GET"><label>Search reference/company <input name="q" maxlength="120" value="{{ request('q') }}"></label>
-<label>Status <select name="status"><option value="">All</option>@foreach(['instructions','pending','approved','rejected'] as $status)<option @selected(request('status') === $status)>{{ $status }}</option>@endforeach</select></label><button>Filter</button></form>
-<div style="overflow:auto;background:white;padding:20px;border-radius:14px">
-<table style="width:100%;min-width:800px;text-align:left">
-<thead><tr>@foreach(['Reference','Company','Submitter','Requested','Verified / credited','Booking','Status'] as $heading)<th style="padding:12px">{{ $heading }}</th>@endforeach</tr></thead>
-<tbody>@forelse($rows as $row)
-<tr style="border-top:1px solid #ddd"><td style="padding:12px"><a href="{{ route('admin.wallet-topups.show',$row->id) }}">{{ $row->reference }}</a></td>
-<td>{{ $row->company_name }}</td><td>{{ $row->submitter_name }}</td>
-<td>{{ $row->currency }} {{ number_format($row->amount_cents / 100,2) }}</td>
-<td>{{ $row->verified_currency ?? '—' }} {{ $row->verified_amount_cents === null ? '—' : number_format($row->verified_amount_cents/100,2) }} / {{ $row->credited_amount_cents === null ? '—' : number_format($row->credited_amount_cents/100,2) }}</td>
-<td>{{ $row->booking_no ?? '—' }}</td><td>{{ $row->status }} @if(!$row->workflow_version)(Legacy mock, read only)@endif</td></tr>
-@empty<tr><td colspan="7">No requests.</td></tr>@endforelse</tbody></table>
-{{ $rows->links() }}</div>
+@foreach($errors->all() as $error)<p class="text-red-700">{{ $error }}</p>@endforeach
+<div style="overflow:auto;background:white;padding:20px;border-radius:14px"><table style="width:100%;min-width:1000px;text-align:left"><thead><tr>@foreach(['Reference','Customer / Company','Bank','Amount','Booking','Submitted','Status','Receipt','Action'] as $h)<th style="padding:12px">{{ $h }}</th>@endforeach</tr></thead><tbody>
+@forelse($rows as $r)<tr style="border-top:1px solid #ddd"><td style="padding:12px">{{ $r->reference }}</td><td>{{ $r->name }}<div>{{ $r->email }}</div><small>{{ $r->company_id }}</small></td><td>{{ json_decode($r->bank_snapshot,true)['bank_name'] ?? '—' }}</td><td>USD {{ number_format($r->amount_cents/100,2) }}</td><td>{{ $r->booking_no ?? '—' }}</td><td>{{ $r->submitted_at }}</td><td>{{ $r->status }}<div>{{ $r->confirmation_state }}</div>{{ $r->rejection_reason }}</td><td>@if($r->receipt_path)<a href="{{ route('admin.wallet-topups.receipt',$r->id) }}" target="_blank" rel="noopener noreferrer">View receipt</a>@else<span>Not uploaded</span>@endif</td><td>@if($r->status==='pending' && app(\App\Modules\Identity\Services\PermissionService::class)->adminCan(auth()->user(),'wallet_topups.manage'))<form method="POST" action="{{ route('admin.wallet-topups.review',$r->id) }}">@csrf<input name="reason" placeholder="Rejection reason"><button name="decision" value="approve" onclick="return confirm('Approve simulated credit?')">Approve</button><button name="decision" value="reject">Reject</button></form>@endif</td></tr>@empty<tr><td colspan="9">No requests.</td></tr>@endforelse
+</tbody></table>{{ $rows->links() }}</div>
 @endsection
