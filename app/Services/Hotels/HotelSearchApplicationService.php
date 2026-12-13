@@ -40,7 +40,9 @@ final class HotelSearchApplicationService
         if (!in_array($displayCurrency, ['USD', 'EGP', 'SAR'], true)) {
             throw new InvalidArgumentException('Unsupported display currency.');
         }
-        if (!$this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel')) {
+        $offlineEnabled = $channel === 'b2b';
+        $sourceUnavailable = false;
+        if (!$offlineEnabled && !$this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel')) {
             return $this->failure('HOTEL_SUPPLIER_UNAVAILABLE', 'Hotel search is currently unavailable.');
         }
 
@@ -55,6 +57,7 @@ final class HotelSearchApplicationService
         }
 
         try {
+            if (!$this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel') || ($offlineEnabled && ($params['source'] ?? null) === 'offline')) throw new \RuntimeException('Supplier source omitted.');
             $supplierParams = array_merge($params, ['currency' => 'USD']);
             unset($supplierParams['destination']);
             if ($location !== null && $location['mode'] === 'region') {
@@ -70,11 +73,30 @@ final class HotelSearchApplicationService
                 $supplierResult = $this->rateHawk->searchByGeo($supplierParams);
             }
         } catch (Throwable $exception) {
-            report($exception);
-            return $this->failure('HOTEL_SEARCH_NOT_READY', 'Hotel search is temporarily unavailable.');
+            if (!(($params['source'] ?? null)==='offline' && $offlineEnabled)) report($exception);
+            if (!$offlineEnabled) return $this->failure('HOTEL_SEARCH_NOT_READY', 'Hotel search is temporarily unavailable.');
+            $supplierResult = ['hotels'=>[]];
+            $sourceUnavailable = true;
         }
 
         $supplierHotels = array_values(array_filter($supplierResult['hotels'] ?? [], 'is_array'));
+        $offlineResolved = !$offlineEnabled || isset($params['latitude'],$params['longitude']) || isset($location['latitude'],$location['longitude']);
+        $offlineAvailability='available';
+        $offlineCards = [];
+        if ($offlineEnabled) {
+            $offlineParams = $params;
+            if ($location !== null && isset($location['latitude'],$location['longitude'])) {
+                $offlineParams['latitude']=$location['latitude']; $offlineParams['longitude']=$location['longitude'];
+                $offlineParams['radius']=$params['radius'] ?? $location['radius'] ?? 10000;
+            }
+            $offlineCards = app(\App\Services\Offline\OfflineCatalog::class)->propertyCards($companyId,$offlineParams,$offlineAvailability);
+        }
+        if ($sourceUnavailable && $offlineCards === [] && ($params['source'] ?? null) !== 'offline') {
+            $failure=$this->failure('HOTEL_SEARCH_NOT_READY', 'Hotel search is temporarily unavailable.');
+            $failure['data']['source_status']=['ratehawk'=>'unavailable','offline'=>$offlineAvailability];
+            $failure['data']['partial_results']=true;
+            return $failure;
+        }
         $filters = $params['filters'] ?? [];
         $boards = array_values(array_unique($filters['board'] ?? []));
         $package = $filters['package_type'] ?? 'all';
@@ -112,6 +134,12 @@ final class HotelSearchApplicationService
             $candidates[] = ['hotel' => $hotel, 'content' => []];
         }
 
+        foreach ($offlineCards as $card) {
+            $candidates[] = ['hotel'=>['hid'=>null,'rates'=>[]], 'content'=>[
+                'name'=>$card['name'],'address'=>$card['address'],'star_rating'=>$card['stars']],
+                'offline'=>$card];
+        }
+
         // Content-dependent filters must inspect every candidate, not just the page.
         // This may be expensive on large searches; content service caching is important.
         if ($needsContent) {
@@ -124,6 +152,14 @@ final class HotelSearchApplicationService
             $filtered = [];
             $unavailable = 0;
             foreach ($candidates as $candidate) {
+                if (isset($candidate['offline'])) {
+                    $content=$candidate['content'];
+                    if ($name !== '' && !str_contains(mb_strtolower($content['name']),$name)) continue;
+                    if ($area !== '' && !str_contains(mb_strtolower($content['address'] ?? ''),$area)) continue;
+                    if ($stars !== [] && !in_array($content['star_rating'],$stars)) continue;
+                    $filtered[]=$candidate;
+                    continue;
+                }
                 $hid = $candidate['hotel']['hid'] ?? null;
                 if (!self::validHid($hid)) {
                     continue;
@@ -180,6 +216,7 @@ final class HotelSearchApplicationService
         $hotels = [];
 
         foreach ($pageCandidates as $offset => $candidate) {
+            if (isset($candidate['offline'])) { $hotels[]=$candidate['offline']; continue; }
             $hotel = $candidate['hotel'];
             $rooms = [];
             foreach (($hotel['rates'] ?? []) as $rate) {
@@ -215,6 +252,9 @@ final class HotelSearchApplicationService
             'code' => 'HOTEL_SEARCH_PREVIEW',
             'message' => 'Hotel availability preview. Prices are not yet verified.',
             'data' => [
+                'source_status' => ['ratehawk'=>($offlineEnabled && ($params['source']??null)==='offline') ? 'excluded' : ($sourceUnavailable ? 'unavailable' : 'available'),
+                    'offline'=>!$offlineEnabled ? 'excluded' : ($offlineResolved ? $offlineAvailability : 'location_required')],
+                'partial_results' => (!$offlineResolved || $offlineAvailability!=='available' || ($sourceUnavailable && ($params['source']??null)!=='offline')),
                 'hotels' => $hotels,
                 'total' => $total,
                 'page' => $page,
@@ -234,7 +274,7 @@ final class HotelSearchApplicationService
             && (int) $hid > 0;
     }
 
-    private static function canonicalBoard(string $value): string
+    public static function canonicalBoard(string $value): string
     {
         $value = strtolower(trim($value));
         return match (str_replace(['_', '-', ' '], '', $value)) {
@@ -248,7 +288,7 @@ final class HotelSearchApplicationService
         };
     }
 
-    private static function matchesAmenities(array $content, array $selected): bool
+    public static function matchesAmenities(array $content, array $selected): bool
     {
         $actual = [];
         foreach (($content['amenity_groups'] ?? []) as $group) {

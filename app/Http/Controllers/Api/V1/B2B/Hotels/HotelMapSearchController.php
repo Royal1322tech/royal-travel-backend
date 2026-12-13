@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * "Search by hotel name" and "Search on map" (B2B). Suggestions and areas never call the
- * supplier; the map makes exactly one serp/geo search and no hotel/info calls.
+ * supplier; mixed maps make at most one serp/geo search and no hotel/info calls; offline-only maps make none.
  */
 final class HotelMapSearchController extends Controller
 {
@@ -69,7 +69,7 @@ final class HotelMapSearchController extends Controller
         if (!is_string($companyId) || !Str::isUuid($companyId)) {
             return response()->json(['success' => false, 'code' => 'COMPANY_CONTEXT_MISSING', 'message' => 'Authenticated company context is required.'], 403);
         }
-        $result = $map->map($request->validated(), 'b2b');
+        $result = $map->map($request->validated(), 'b2b', $companyId);
         $status = match ($result['code'] ?? null) {
             'HOTEL_SUPPLIER_UNAVAILABLE', 'HOTEL_SEARCH_NOT_READY' => 503,
             'AREA_NOT_FOUND', 'DESTINATION_NOT_MAPPABLE' => 422,

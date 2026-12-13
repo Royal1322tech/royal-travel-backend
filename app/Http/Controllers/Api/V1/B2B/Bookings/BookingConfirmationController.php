@@ -39,12 +39,22 @@ final class BookingConfirmationController extends Controller
 
     public function status(Request $request, string $booking)
     {
-        $b=$this->booking($request,$booking); $a=$this->attempt($booking);
+        $b=$this->booking($request,$booking);
+        if (($b->source ?? null)==='offline') {
+            $offline=app(\App\Services\Offline\OfflineBooking::class);
+            $offline->owned($booking,$b->company_id,$request->user()->id);
+            return response()->json($offline->status($booking))->header('Cache-Control','no-store');
+        }
+        $a=$this->attempt($booking);
         return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>$a->state ?? null,'confirmed_at'=>$b->confirmed_at])->header('Cache-Control','no-store');
     }
     public function confirm(Request $request, string $booking, RateHawkBookingOrchestrator $flow)
     {
-        $this->booking($request,$booking);
+        $scoped=$this->booking($request,$booking);
+        if (($scoped->source ?? null)==='offline') {
+            app(\App\Services\Offline\OfflineBooking::class)->owned($booking,$scoped->company_id,$request->user()->id);
+            abort(409,'OFFLINE_ADMIN_CONFIRMATION_REQUIRED');
+        }
         abort_unless(config('services.ratehawk.environment')==='sandbox' && config('services.ratehawk.allow_sandbox_finish')===true,403,'Sandbox confirmation disabled.');
         $request->validate(['accept_price'=>['required','accepted']]);
         $lock=Cache::lock('b2b-confirm:'.$booking,300);

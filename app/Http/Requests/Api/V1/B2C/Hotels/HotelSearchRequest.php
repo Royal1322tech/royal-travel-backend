@@ -229,6 +229,7 @@ class HotelSearchRequest extends FormRequest
             ],
 
             // Sorting
+            'source' => ['sometimes', 'in:offline,mixed'],
             'sort' => [
                 'sometimes',
                 Rule::in([

@@ -3,6 +3,7 @@
 @section('title', 'Booking Details')
 
 @section('content')
+@include('shared.offline-booking')
 @include('shared.booking-special-requests')
 
 
@@ -290,7 +291,7 @@
                 @break
         @endswitch
     @endif
-    @if($canCancelBooking && $booking->status === 'confirmed' && (!$cancellation || $cancellation['status'] === 'awaiting_acceptance'))
+    @if($canCancelBooking && in_array($booking->status,['pending','confirmed'],true) && (!$cancellation || $cancellation['status'] === 'awaiting_acceptance'))
         <form method="POST" action="{{ route('company-portal.bookings.cancellation-preview', $booking->id) }}">
             @csrf
             <button type="submit">Refresh cancellation terms</button>

@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Hotels;
 
+use App\Services\Offline\OfflineCatalog;
 use App\Services\Suppliers\SupplierEntitlementService;
 use Throwable;
 
 /**
- * "Search on map": ONE serp/geo search at the reference point and radius, joined to the
+ * "Search on map": at most ONE serp/geo search (none for offline-only), joined to the
  * coordinates stored in the local catalogue. Never calls hotel/info and returns no prices.
  * Hotels the supplier returned but whose coordinates are not stored yet are only counted.
  */
@@ -24,40 +25,92 @@ final class HotelAreaMapService
         private readonly RateHawkDestinationService $destinations,
     ) {}
 
-    public function map(array $params, string $channel = 'b2b'): array
+    public function map(array $params, string $channel = 'b2b', ?string $companyId = null): array
     {
-        if (!$this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel')) {
-            return $this->failure('HOTEL_SUPPLIER_UNAVAILABLE', 'Hotel search is currently unavailable.');
-        }
+        $offlineEnabled = $channel === 'b2b' && $companyId !== null;
+        $onlyOffline = $offlineEnabled && ($params['source'] ?? null) === 'offline';
         $target = $this->target($params);
         if (isset($target['error'])) {
-            return $this->failure($target['error'], $target['message']);
+            $failure = $this->failure($target['error'], $target['message']);
+            if ($offlineEnabled) {
+                $failure['data']['source_status'] = ['ratehawk' => 'excluded', 'offline' => ($target['error'] === 'DESTINATION_NOT_MAPPABLE' && str_starts_with($params['destination'] ?? '', 'region:')) ? 'location_required' : 'excluded'];
+                $failure['data']['partial_results'] = $failure['data']['source_status']['offline'] === 'location_required';
+            }
+
+            return $failure;
         }
         ['area' => $area, 'reference' => $reference] = $target;
         $language = ($params['language'] ?? 'en') === 'ar' ? 'ar' : 'en';
 
-        try {
-            $result = $this->rateHawk->searchByGeo([
-                'checkin' => $params['checkin'] ?? null,
-                'checkout' => $params['checkout'] ?? null,
-                'residency' => $params['residency'] ?? 'eg',
-                'language' => $language,
-                'guests' => $params['guests'] ?? null,
-                'currency' => 'USD',
-                'latitude' => $reference['latitude'],
-                'longitude' => $reference['longitude'],
-                'radius' => (int) round($reference['radius_km'] * 1000),
-            ]);
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return $this->failure('HOTEL_SEARCH_NOT_READY', 'Hotel search is temporarily unavailable.');
+        $sourceStatus = ['ratehawk' => $onlyOffline ? 'excluded' : 'available', 'offline' => $offlineEnabled ? 'available' : 'excluded'];
+        $supplierFailure = null;
+        $result = ['hotels' => []];
+        if (! $onlyOffline && ! $this->entitlements->isAllowed('RATEHAWK', $channel, 'hotel')) {
+            $sourceStatus['ratehawk'] = 'unavailable';
+            $supplierFailure = 'HOTEL_SUPPLIER_UNAVAILABLE';
+        } elseif (! $onlyOffline) {
+            try {
+                $result = $this->rateHawk->searchByGeo([
+                    'checkin' => $params['checkin'] ?? null,
+                    'checkout' => $params['checkout'] ?? null,
+                    'residency' => $params['residency'] ?? 'eg',
+                    'language' => $language,
+                    'guests' => $params['guests'] ?? null,
+                    'currency' => 'USD',
+                    'latitude' => $reference['latitude'],
+                    'longitude' => $reference['longitude'],
+                    'radius' => (int) round($reference['radius_km'] * 1000),
+                ]);
+            } catch (Throwable $exception) {
+                report($exception);
+                $sourceStatus['ratehawk'] = 'unavailable';
+                $supplierFailure = 'HOTEL_SEARCH_NOT_READY';
+            }
         }
+        $offline = [];
+        if ($offlineEnabled) {
+            $offlineParams = array_replace($params, ['latitude' => $reference['latitude'], 'longitude' => $reference['longitude'],
+                'radius' => (int) round($reference['radius_km'] * 1000)]);
+            $offline = app(OfflineCatalog::class)->propertyCards($companyId, $offlineParams, $sourceStatus['offline']);
+        }
+        if ($supplierFailure !== null && $offline === []) {
+            $failure = $this->failure($supplierFailure, $supplierFailure === 'HOTEL_SUPPLIER_UNAVAILABLE' ? 'Hotel search is currently unavailable.' : 'Hotel search is temporarily unavailable.');
+            $failure['data']['source_status'] = $sourceStatus;
+            $failure['data']['partial_results'] = true;
+
+            return $failure;
+        }
+        $filters = $params['filters'] ?? [];
+        $filterMetadata = ($filters['stars'] ?? []) !== [] || ($filters['amenities'] ?? []) !== []
+            || trim($filters['hotel_name'] ?? '') !== '' || trim($filters['area'] ?? '') !== '';
 
         $hids = [];
         foreach ($result['hotels'] ?? [] as $hotel) {
+            if (! is_array($hotel)) {
+                continue;
+            }
+            if (($filters['board'] ?? []) !== [] || ($filters['package_type'] ?? 'all') !== 'all') {
+                $matching = false;
+                foreach ($hotel['rates'] ?? [] as $rate) {
+                    if (! is_array($rate)) {
+                        continue;
+                    }
+                    if (($filters['board'] ?? []) !== [] && ! in_array(HotelSearchApplicationService::canonicalBoard($rate['meal'] ?? ''), $filters['board'], true)) {
+                        continue;
+                    }
+                    $package = isset($rate['is_package']) && is_bool($rate['is_package']) ? ($rate['is_package'] ? 'with_package' : 'without_package') : null;
+                    if (($filters['package_type'] ?? 'all') !== 'all' && $package !== $filters['package_type']) {
+                        continue;
+                    }
+                    $matching = true;
+                    break;
+                }
+                if (! $matching) {
+                    continue;
+                }
+            }
             $hid = is_array($hotel) ? ($hotel['hid'] ?? null) : null;
-            if (is_int($hid) && $hid > 0 && !isset($hids[$hid])) {
+            if (is_int($hid) && $hid > 0 && ! isset($hids[$hid])) {
                 $hids[$hid] = true;
             }
         }
@@ -65,9 +118,31 @@ final class HotelAreaMapService
         $located = $this->catalog->locate($hids, $language);
 
         $hotels = [];
+        $filteredHids = [];
         foreach ($hids as $hid) {
             if (isset($located[$hid])) {
                 $row = $located[$hid];
+                if (($filters['stars'] ?? []) !== [] && ! in_array($row['stars'], array_map('intval', $filters['stars']), true)) {
+                    continue;
+                }
+                if (($name = mb_strtolower(trim($filters['hotel_name'] ?? ''))) !== '' && ! str_contains(mb_strtolower($row['name']), $name)) {
+                    continue;
+                }
+                if (($address = mb_strtolower(trim($filters['area'] ?? ''))) !== '' && ! str_contains(mb_strtolower($row['address'] ?? ''), $address)) {
+                    continue;
+                }
+                if (($filters['amenities'] ?? []) !== []) {
+                    $content = app(RateHawkHotelContentService::class)->cached($hid, 'en');
+                    if ($content === null) {
+                        $sourceStatus['ratehawk'] = 'filter_data_unavailable';
+
+                        continue;
+                    }
+                    if (! HotelSearchApplicationService::matchesAmenities($content, $filters['amenities'])) {
+                        continue;
+                    }
+                }
+                $filteredHids[] = $hid;
                 $hotels[] = [
                     'hid' => $hid,
                     'name' => $row['name'],
@@ -77,7 +152,16 @@ final class HotelAreaMapService
                     'image' => $row['image'],
                     'address' => $row['address'],
                 ];
+            } elseif ($filterMetadata) {
+                $sourceStatus['ratehawk'] = 'filter_data_unavailable';
+            } else {
+                $filteredHids[] = $hid;
             }
+        }
+        $supplierLocated = count($hotels);
+        foreach ($offline as $card) {
+            // Supplier markers retain their exact existing schema, and map results contain no prices.
+            $hotels[] = array_intersect_key($card, array_flip(['id', 'source', 'property_key', 'property_id', 'offer_id', 'hid', 'name', 'stars', 'latitude', 'longitude', 'image', 'address']));
         }
 
         return [
@@ -88,9 +172,11 @@ final class HotelAreaMapService
             'reference' => $reference,
             'data' => [
                 'hotels' => array_slice($hotels, 0, self::MAX_HOTELS),
-                'total' => count($hids),
+                'source_status' => $sourceStatus,
+                'partial_results' => in_array('unavailable', $sourceStatus, true) || in_array('pricing_unavailable', $sourceStatus, true) || in_array('filter_data_unavailable', $sourceStatus, true),
+                'total' => count($filteredHids) + count($offline),
                 'located' => count($hotels),
-                'without_location' => count($hids) - count($hotels),
+                'without_location' => count($filteredHids) - $supplierLocated,
                 'truncated' => count($hotels) > self::MAX_HOTELS,
             ],
         ];
@@ -137,7 +223,7 @@ final class HotelAreaMapService
         if ($city === null) {
             return ['error' => 'DESTINATION_NOT_MAPPABLE', 'message' => 'The map is not available for this destination.'];
         }
-        if (self::sandboxRules() && !$city['sandbox']) {
+        if (self::sandboxRules() && ! $city['sandbox']) {
             return ['error' => 'DESTINATION_NOT_MAPPABLE', 'message' => 'The map is not available for this destination.'];
         }
 

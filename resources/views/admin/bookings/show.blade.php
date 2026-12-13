@@ -1,6 +1,7 @@
 @extends('admin.layouts.app')
 @section('title', 'Booking Details')
 @section('content')
+@include('shared.offline-booking')
 @include('shared.booking-special-requests')
 
 @php
@@ -60,6 +61,6 @@
             @endif
         </section>
     @endif
-@include('admin.bookings.cancellation')
+@if(($booking->source ?? null)!=='offline')@include('admin.bookings.cancellation')@endif
 </div>
 @endsection

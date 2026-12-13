@@ -15,6 +15,11 @@ final class BookingCancellationController extends Controller {
   $b=$this->booking($r,$booking);
   return response()->json(['data'=>$service->refreshPreview($b->id)])->header('Cache-Control','no-store');
  }
- public function status(Request $r,string $booking) { $b=$this->booking($r,$booking); return response()->json(['data'=>app(BookingCancellationService::class)->latest($b->id)])->header('Cache-Control','no-store'); }
- public function store(Request $r,string $booking) { $b=$this->booking($r,$booking); $d=$r->validate(['reason'=>'required|string|max:1000','preview_token'=>'required|string|size:64','accept_cancellation_terms'=>'accepted','accept_non_refundable'=>'sometimes|accepted']); return response()->json(['data'=>app(\App\Services\Bookings\BookingCancellationService::class)->submit($b->id,$r->user()->getAuthIdentifier(),'website',$d)],202); }
+ public function status(Request $r,string $booking) { $b=$this->booking($r,$booking); return response()->json(['data'=>($b->source ?? null)==='offline' ? app(\App\Services\Offline\OfflineBooking::class)->status($b->id) : app(BookingCancellationService::class)->latest($b->id)])->header('Cache-Control','no-store'); }
+ public function store(Request $r,string $booking) { $b=$this->booking($r,$booking);
+ if (($b->source ?? null)==='offline') {
+  $d=$r->validate(['reason'=>'required|string|max:1000','preview_token'=>'nullable|string|size:64','accept_cancellation_terms'=>'sometimes|boolean']);
+  return response()->json(['data'=>app(\App\Services\Offline\OfflineBooking::class)->cancel($b->id,$r->user()->id,$d['reason'],(bool)($d['accept_cancellation_terms']??false),$d['preview_token']??null)],202);
+ }
+ $d=$r->validate(['reason'=>'required|string|max:1000','preview_token'=>'required|string|size:64','accept_cancellation_terms'=>'accepted','accept_non_refundable'=>'sometimes|accepted']); return response()->json(['data'=>app(\App\Services\Bookings\BookingCancellationService::class)->submit($b->id,$r->user()->getAuthIdentifier(),'website',$d)],202); }
 }

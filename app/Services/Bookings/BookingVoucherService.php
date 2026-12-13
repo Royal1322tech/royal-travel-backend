@@ -12,6 +12,18 @@ final class BookingVoucherService
     {
         abort_unless(in_array($booking->status, ['confirmed', 'completed'], true), 404, 'Voucher unavailable.');
         $data = app(BookingInvoiceReadService::class)->read($booking);
+        if (($booking->source ?? null)==='offline') {
+            $offline=DB::table('rt_offline_bookings')->where('booking_id',$booking->id)->firstOrFail();
+            $s=json_decode($offline->snapshot,true,flags:JSON_THROW_ON_ERROR);
+            return array_intersect_key($data,array_flip(['branding','booking_id','booking_no','booking_status','company_name',
+                'customer_name','hotel_name','check_in','check_out','rooms_count','guests'])) + [
+                'hotel_address'=>$s['hotel_address'],'hotel_phone'=>$s['hotel_phone'],'supplier_reference'=>null,
+                'hotel_confirmation_reference'=>$offline->hotel_reference,'room_name'=>$s['room_name'],
+                'board'=>HotelRoomBoard::boardLabel($s['board'],null),
+                'cancellation'=>self::cancellationTerms(app(\App\Services\Offline\OfflineBooking::class)->policy($booking->id))
+                    + ['public_terms'=>$s['policy']['public_terms']??null],
+            ];
+        }
         $hid = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $booking->id)->value('hid');
         $content = $hid ? app(RateHawkHotelContentService::class)->cached($hid, 'en') : null;
         $reference = DB::table('rt_supplier_booking_attempts as a')
