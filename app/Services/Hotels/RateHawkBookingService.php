@@ -65,7 +65,9 @@ final class RateHawkBookingService
     public static function notificationEmail(): string
     {
         $email = trim((string) config('services.ratehawk.notification_email'));
-        abort_unless(filter_var($email, FILTER_VALIDATE_EMAIL) !== false, 503, 'Booking contact configuration unavailable.');
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            throw new \App\Exceptions\BookingContactConfigurationUnavailable();
+        }
 
         return $email;
     }
