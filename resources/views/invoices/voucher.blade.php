@@ -25,4 +25,5 @@
 <h2>Cancellation terms</h2>
 {{-- One precomputed customer line (BookingVoucherService::cancellationTerms); never a raw timestamp. --}}
 <p>{{ $invoice['cancellation']['message'] ?? 'Contact Royal Vacation to verify cancellation terms.' }}</p>
+@if(!empty($invoice['cancellation']['public_terms']))<p>{{ $invoice['cancellation']['public_terms'] }}</p>@endif
 </body></html>

@@ -103,6 +103,11 @@ final class BookingReadController extends Controller
         $row = $this->baseQuery($companyId)->where('b.id', strtolower($booking))->first();
         abort_unless($row !== null, 404, 'Booking not found.');
 
+        if (($row->source ?? null)==='offline') {
+            $offline=app(\App\Services\Offline\OfflineBooking::class);
+            $offline->owned($booking,$companyId,$request->user()->id);
+            return response()->json(['data'=>$this->summary($row)+$offline->status($booking)])->header('Cache-Control','private, no-store');
+        }
         $guests = DB::table('rt_booking_guests')
             ->where('booking_id', $row->id)
             ->orderByDesc('is_lead')
@@ -140,8 +145,9 @@ final class BookingReadController extends Controller
             ->leftJoinSub($latestSnapshot, 'p', 'p.booking_id', '=', 'b.id')
             ->where('b.company_id', $companyId)
             ->where('b.channel', 'b2b')
+            ->where(fn ($q)=>$q->whereNull('b.source')->orWhere('b.source','!=','offline')->orWhere('o.created_by',auth()->id()))
             ->select([
-                'b.id', 'b.booking_no', 'o.order_no', 'b.service_type', 'b.status', 'b.currency',
+                'b.source', 'b.id', 'b.booking_no', 'o.order_no', 'b.service_type', 'b.status', 'b.currency',
                 'b.created_at', 'b.updated_at',
                 'h.check_in', 'h.check_out', 'h.rooms_count',
                 'c.id as customer_id', 'c.first_name as customer_first_name', 'c.last_name as customer_last_name',
@@ -151,7 +157,7 @@ final class BookingReadController extends Controller
 
     private function summary(object $row): array
     {
-        return [
+        return (($row->source ?? null)==='offline' ? ['source'=>'offline'] : []) + [
             'booking_id' => $row->id,
             'booking_no' => $row->booking_no,
             'order_no' => $row->order_no,

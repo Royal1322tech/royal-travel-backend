@@ -1,6 +1,7 @@
 @extends('admin.layouts.app')
 @section('title','Account Review Details')
 @section('content')
+@include('shared.offline-booking')
 @include('shared.booking-special-requests')
 
 @include('admin.account-review.style')
@@ -26,7 +27,7 @@
 <div class="ard-grid"><section class="ar-panel"><h2>Existing support requests</h2>@forelse($tickets as $t)<p class="ard-record"><a href="{{ route('admin.support.show',$t->id) }}">{{ $t->ticket_no }}</a> · {{ $t->category }} · {{ $t->subject }} · {{ $t->status }} · {{ $t->updated_at }}</p>@empty<p class="ard-empty">No support tickets.</p>@endforelse</section>
 <section class="ar-panel"><h2>Recorded reconciliation cases</h2>@forelse($cases as $c)<p class="ard-record">{{ $c->case_type }} · {{ $c->status }} · {{ $c->created_at }}</p>@empty<p class="ard-empty">No recorded cases. This does not establish a successful reconciliation.</p>@endforelse</section></div>
 @if($finance)<section class="ar-panel"><h2><span class="ard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M7 15h4"/></svg></span>Financial snapshot</h2>@if($price)<dl class="ard-finance">@foreach(['currency','supplier_cost','admin_markup','company_markup','discount_amount','fee_amount','tax_amount','customer_total','approved_at'] as $key)<div class="ard-metric" data-field="{{ $key }}"><dt>{{ ucfirst(str_replace('_',' ',$key)) }}</dt><dd>{{ $price->$key??'Not recorded' }}</dd></div>@endforeach</dl>@else<p class="ard-empty">No price snapshot.</p>@endif @foreach($fx as $f)<p class="ard-record">{{ $f->base_currency }}/{{ $f->quote_currency }}: {{ $f->commercial_rate }} ({{ $f->observed_at }})</p>@endforeach<h3>Recorded refunds</h3>@forelse($refunds as $r)<p class="ard-record">{{ $r->amount }} {{ $r->currency }} · {{ $r->status }} · {{ $r->completed_at??'Not completed' }}</p>@empty<p class="ard-empty">No refund records.</p>@endforelse</section>@endif
-@include('admin.account-review.cancellation-finance')
+@if(($booking->source ?? null)!=='offline')@include('admin.account-review.cancellation-finance')@endif
 </div>
 <script>
 (function(){document.querySelectorAll('.ard .ard-value[data-field="status"],.ard .ard-value[data-field="supplier_state"]').forEach(function(el){el.classList.add('ard-pill');el.dataset.state=el.textContent.trim().toLowerCase();});})();

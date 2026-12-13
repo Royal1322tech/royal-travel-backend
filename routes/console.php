@@ -90,3 +90,17 @@ Artisan::command('contact-enquiries:notify {--retry=} {--verified-not-delivered}
     $service->deliverPending();
 })->purpose('Deliver stored Royal contact enquiry notifications');
 Schedule::command('contact-enquiries:notify')->everyMinute()->withoutOverlapping(15);
+
+Artisan::command('offline-deals:deliver {--retry=} {--verified-not-delivered}', function () {
+    $service=app(\App\Services\Offline\OfflineDelivery::class);
+    if (($id=$this->option('retry')) !== null) {
+        if (!\Illuminate\Support\Str::isUuid($id) || !$this->option('verified-not-delivered')) {
+            $this->error('Verify non-delivery before retrying an ambiguous mail result.');return 1;
+        }
+        \Illuminate\Support\Facades\DB::table('rt_offline_events')->where('id',$id)->where('delivery_state','review')
+            ->whereNull('delivered_at')->update(['delivery_state'=>'pending','retry_at'=>null]);
+        $service->deliver($id);return 0;
+    }
+    $service->pending();
+})->purpose('Deliver new offline deal workflow notifications and settle approved refunds');
+Schedule::command('offline-deals:deliver')->everyMinute()->withoutOverlapping(15);

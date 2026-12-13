@@ -439,3 +439,5 @@ Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
 
 
     require __DIR__.'/bank_topup_api.php';
+
+require __DIR__.'/offline.php';

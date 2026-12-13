@@ -437,6 +437,7 @@ final class RateHawkBookingOrchestrator
 
     private function assertB2BHotel(Booking $booking): void
     {
+        abort_if($booking->source === 'offline',409,'Offline bookings cannot use RateHawk.');
         if ($booking->channel !== 'b2b' || $booking->service_type !== 'hotel'
             || !$booking->company_id || $booking->currency !== 'USD') {
             throw new RuntimeException('Only USD B2B company hotel bookings are supported.');

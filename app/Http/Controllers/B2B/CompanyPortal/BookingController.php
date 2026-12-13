@@ -20,9 +20,10 @@ final class BookingController extends Controller
             ->where('o.company_id', $companyId)
             ->where('b.channel', 'b2b')
             ->where('o.channel', 'b2b')
+            ->where(fn ($q)=>$q->whereNull('b.source')->orWhere('b.source','!=','offline')->orWhere('o.created_by',auth()->id()))
             ->where('b.service_type', 'hotel')
             ->select([
-                'b.id',
+                'b.source', 'b.id',
                 'b.booking_no',
                 'b.status',
                 'b.company_id',
@@ -162,6 +163,7 @@ final class BookingController extends Controller
             ->get();
 
         $service = app(BookingCancellationService::class);
+        if (($booking->source ?? null)==='offline') app(\App\Services\Offline\OfflineBooking::class)->owned($booking->id,$company->id,$request->user()->id);
         $cancellation = $service->latest($booking->id);
         $cancellationPolicy = $service->preview($booking);
         $canCancelBooking = app(\App\Modules\Identity\Services\PermissionService::class)
@@ -178,6 +180,7 @@ final class BookingController extends Controller
         $company = $request->attributes->get('portal_company');
         abort_unless($company, 403);
         abort_unless($this->query($company->id)->where('b.id', $id)->exists(), 404);
+        if (DB::table('rt_bookings')->where('id',$id)->value('source')==='offline') app(\App\Services\Offline\OfflineBooking::class)->owned($id,$company->id,$request->user()->id);
         $service->refreshPreview($id);
 
         return redirect()->route('company-portal.bookings.show', $id);
@@ -194,6 +197,7 @@ final class BookingController extends Controller
             'accept_cancellation_terms' => 'accepted',
             'accept_non_refundable' => 'sometimes|accepted',
         ]);
+        if (DB::table('rt_bookings')->where('id',$id)->value('source')==='offline') app(\App\Services\Offline\OfflineBooking::class)->owned($id,$company->id,$request->user()->id);
         $service->submit($id, (int) $request->user()->getAuthIdentifier(), 'portal', $data);
 
         return redirect()->route('company-portal.bookings.show', $id);

@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 final class RateHawkCancellation {
  public function __construct(private RateHawkClient $client) {}
  public function partner(string $id): string {
+  abort_if(DB::table('rt_bookings')->where('id',$id)->where('source','offline')->exists(),409,'Offline bookings cannot use RateHawk.');
   abort_unless(config('services.ratehawk.environment')==='sandbox' && config('services.ratehawk.allow_sandbox_finish'),409,'Sandbox only');
   $env=DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id',$id)->value('environment');
   abort_unless($env==='sandbox',409,'Booking sandbox environment not verified');

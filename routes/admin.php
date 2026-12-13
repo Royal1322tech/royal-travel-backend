@@ -498,3 +498,5 @@ Route::prefix('admin/contact-enquiries')->name('admin.contact-enquiries.')
         Route::post('/{enquiry}', [$controller, 'update'])->whereUuid('enquiry')
             ->middleware(['admin.permission:contact_enquiries.manage', 'throttle:20,1,contact-enquiry-admin:'])->name('update');
     });
+
+require __DIR__.'/offline_admin.php';

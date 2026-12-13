@@ -32,6 +32,7 @@ final class BookingCancellationService
 
     public function preview(object $booking): array
     {
+        if (($booking->source ?? null)==='offline') return app(\App\Services\Offline\OfflineBooking::class)->preview($booking->id);
         $quote = $this->quote($booking, $this->policy($booking->id));
         $state = $this->latest($booking->id)['status'] ?? null;
         if ($state !== null && $state !== 'awaiting_acceptance') {
@@ -44,6 +45,7 @@ final class BookingCancellationService
     public function refreshPreview(string $id): array
     {
         $booking = DB::table('rt_bookings')->where('id', $id)->firstOrFail();
+        if (($booking->source ?? null)==='offline') return $this->preview($booking);
         if ($booking->status !== 'confirmed') {
             return $this->preview($booking);
         }
@@ -67,6 +69,7 @@ final class BookingCancellationService
      */
     public function documentPolicy(object $booking): array
     {
+        if (($booking->source ?? null)==='offline') return app(\App\Services\Offline\OfflineBooking::class)->policy($booking->id);
         return RoyalCancellationPolicy::evaluate($this->policy($booking->id), $this->supplierCost($booking), trim($booking->currency));
     }
 
@@ -94,6 +97,13 @@ final class BookingCancellationService
 
     public function latest(string $bookingId): ?array
     {
+        if (DB::table('rt_bookings')->where('id',$bookingId)->where('source','offline')->exists()) {
+            $s=app(\App\Services\Offline\OfflineBooking::class)->status($bookingId);
+            if ($s['cancellation_status']===null) return null;
+            return array_replace($s,['status'=>$s['cancellation_status']])+['refund_status'=>$s['refund_status'],'currency'=>'USD','approved_refund_cents'=>$s['approved_refund_minor'],
+                'settled_refund_cents'=>$s['settled_refund_minor'],'paid_cents'=>null,'next_action'=>'offline_admin_review',
+                'estimated_cancellation_charge_cents'=>null,'estimated_refund_cents'=>null];
+        }
         $request = DB::table('rt_cancellation_requests')->where('booking_id', $bookingId)->latest('created_at')->latest('id')->first();
 
         return $request ? $this->publicRequest($request) : null;
@@ -141,6 +151,10 @@ final class BookingCancellationService
 
     public function submit(string $id, int $actor, string $source, array $data): array
     {
+        if (DB::table('rt_bookings')->where('id',$id)->where('source','offline')->exists()) {
+            return app(\App\Services\Offline\OfflineBooking::class)->cancel($id,$actor,$data['reason'],
+                (bool)($data['accept_cancellation_terms']??false),$data['preview_token']??null);
+        }
         $latest = $this->latest($id);
         if ($latest && $latest['status'] !== 'awaiting_acceptance') {
             return $latest;

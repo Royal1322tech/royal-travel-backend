@@ -22,7 +22,7 @@ final class BookingInvoiceReadService
         $hotelName = $hotel?->stored_hotel_name ?? $hotel?->hotel_name;
         if ($hotelName === null) {
             $hid = DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id', $b->id)->value('hid');
-            if ($hid !== null) {
+            if (($b->source ?? null)!=='offline' && $hid !== null) {
                 $hotelName = DB::table('rt_supplier_hotels as mapping')
                     ->join('rt_hotels as hotel', 'hotel.id', '=', 'mapping.hotel_id')
                     ->where('mapping.supplier_id', $b->supplier_id)
