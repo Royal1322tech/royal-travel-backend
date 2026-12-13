@@ -99,6 +99,15 @@ return Application::configure(basePath: dirname(__DIR__))
     })
 
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->render(function (\App\Exceptions\BookingContactConfigurationUnavailable $exception, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $exception->getMessage(),
+                    'code' => \App\Exceptions\BookingContactConfigurationUnavailable::ERROR_CODE,
+                ], $exception->getStatusCode());
+            }
+        });
+
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is(

@@ -77,13 +77,16 @@ final class RateHawkNotificationEmailTest extends TestCase
         $supplier = $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [self::OK], 'status' => [self::OK]]);
 
         $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/confirm", ['accept_price' => true])
-            ->assertStatus(503)->assertJsonPath('message', 'Booking contact configuration unavailable.');
+            ->assertStatus(503)->assertJsonPath('message', 'Booking contact configuration unavailable.')
+            ->assertJsonPath('code', 'BOOKING_CONTACT_CONFIGURATION_UNAVAILABLE');
 
         $this->assertSame([], $supplier->calls, 'no RateHawk call');
         $this->assertSame('draft', DB::table('rt_bookings')->where('id', $booking)->value('status'));
         $this->assertSame(0, DB::table('rt_supplier_booking_attempts')->where('booking_id', $booking)->count());
         $this->assertSame(0, DB::table('rt_financial_reservations')->where('booking_id', $booking)->count());
         $this->assertSame(0, (int) $this->wallet($company)->wallet_reserved_cents);
+        $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
+        $this->assertSame(0, DB::table('rt_b2b_finance_entries')->where('company_id', $company)->count());
         $this->assertCount(0, Mail::mailer()->getSymfonyTransport()->messages());
     }
 }
