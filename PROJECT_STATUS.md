@@ -1,5 +1,14 @@
 # Project status
 
+## Offline Deals Admin access repair — 2026-12-13
+
+- Isolated `/tmp/royal-offline-admin-access`, `fix/offline-admin-access`, baseline current main/deployed PR60 `5e40c429909d0b727287c47ba8e1280b2fd27c10`; other worktrees preserved, PR57 remains shelved.
+- Confirmed Staging cause: both offline_deals permissions existed, but the unique Admin `super_admin` role (one enabled role member) had neither. Existing sidebar link and route correctly use offline_deals.view, so both hidden navigation and 403 followed the same missing grants.
+- Authorized live repair: inserted only offline_deals.view/manage into existing rt_role_permissions, transaction/insertOrIgnore; 2 added, 2 present, all unrelated role grants fingerprint unchanged. Live existing enabled Super Admin PermissionService checks now true for both; route registered. No cache invalidation/restart/configuration or deployment needed (permission service reads grants directly).
+- Local durable repair: additive idempotent permission-grant migration for exactly one existing Admin super_admin; fresh-install seeder explicitly includes the same pair only for Super Admin. No broad staff grants or middleware/sidebar bypass. Reused existing styled/icon/active-state sidebar entry unchanged. Migration down preserves legitimate pre-existing grants.
+- PASS focused isolated PostgreSQL: 3 tests / 19 assertions, authorized route/sidebar + manage-validation, wrong portal/staff denial + hidden link, migration replay/other-grant preservation/B2B exclusion. No hotel/financial actions or external messages. Live authenticated browser HTTP remains unverified (no Admin browser session used); production untouched. No commit/push/deploy. Local migration awaits a separately approved release; Staging grant repair is already effective.
+
+
 ## Offline Deals search/map completion — local, 2026-12-13
 
 - Same isolated `feat/offline-deals` worktree; prior backend/Admin/invoice/voucher/Special Requests work preserved, PR57 remains shelved. No commit/push/deploy, live migration/configuration, external messages, supplier calls or live financial changes.
