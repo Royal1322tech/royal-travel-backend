@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 final class CatalogController extends Controller
 {
@@ -62,19 +63,34 @@ final class CatalogController extends Controller
 
     public function admin(Request $r)
     {
-        $r->validate(['property' => 'nullable|uuid', 'room' => 'nullable|uuid', 'offer' => 'nullable|uuid']);
+        $r->validate(['property' => 'nullable|uuid', 'room' => 'nullable|uuid', 'offer' => 'nullable|uuid', 'date' => 'nullable|date_format:Y-m-d']);
+        $selectedOffer = $r->filled('offer') ? DB::table('rt_offline_offers')->where('id', $r->query('offer'))->firstOrFail() : null;
+        $roomId = $r->query('room') ?: $selectedOffer?->room_id;
+        $selectedRoom = $roomId ? DB::table('rt_offline_rooms')->where('id', $roomId)->firstOrFail() : null;
+        abort_if($selectedOffer && $selectedOffer->room_id !== $selectedRoom?->id, 404);
+        $propertyId = $r->query('property') ?: $selectedRoom?->property_id;
+        $properties = DB::table('rt_offline_properties as p')->join('rt_hotels as h', 'h.id', '=', 'p.id')
+            ->select('p.*', 'h.name_en', 'h.name_en as name', 'h.address_en as address', 'h.latitude', 'h.longitude', 'h.star_rating as stars')
+            ->orderBy('h.name_en')->get();
+        $selectedProperty = $propertyId ? $properties->firstWhere('id', $propertyId) : null;
+        abort_if($propertyId && ! $selectedProperty, 404);
+        abort_if($selectedRoom && $selectedRoom->property_id !== $selectedProperty?->id, 404);
+        $rooms = DB::table('rt_offline_rooms')->where('property_id', $propertyId)->orderBy('name')->get();
+        $offers = DB::table('rt_offline_offers as o')->join('rt_offline_rooms as r', 'r.id', '=', 'o.room_id')
+            ->where('r.property_id', $propertyId)->select('o.*', 'r.name as room_name')->orderBy('r.name')->orderBy('o.board')->get();
+        $calendar = DB::table('rt_offline_prices as p')->join('rt_offline_offers as o', 'o.id', '=', 'p.offer_id')
+            ->join('rt_offline_rooms as r', 'r.id', '=', 'o.room_id')
+            ->join('rt_offline_inventory as i', fn ($j) => $j->on('i.room_id', '=', 'r.id')->on('i.date', '=', 'p.date'))
+            ->where('r.property_id', $propertyId)->select('p.*', 'i.remaining', 'r.name', 'o.board')->orderBy('p.date')->orderBy('r.name')->limit(200)->get();
+        // Inventory belongs to the room pool, even when this board offer has no price yet.
+        $selectedDay = $selectedOffer && $r->filled('date')
+            ? DB::table('rt_offline_inventory as i')->leftJoin('rt_offline_prices as p', fn ($j) => $j->on('p.date', '=', 'i.date')->where('p.offer_id', $selectedOffer->id))
+                ->where('i.room_id', $selectedOffer->room_id)->where('i.date', $r->query('date'))->select('i.date', 'i.remaining', 'p.net_cents')->first()
+            : null;
+        $photos = DB::table('rt_offline_photos')->where('property_id', $propertyId)->get();
+        $companies = DB::table('rt_companies')->select('id', 'legal_name')->orderBy('legal_name')->get();
 
-        return view('admin.offline.catalog', [
-            'selectedProperty' => DB::table('rt_offline_properties as p')->join('rt_hotels as h', 'h.id', '=', 'p.id')
-                ->where('p.id', $r->query('property'))->select('p.*', 'h.name_en as name', 'h.address_en as address', 'h.latitude', 'h.longitude', 'h.star_rating as stars')->first(),
-            'selectedRoom' => DB::table('rt_offline_rooms')->where('id', $r->query('room'))->first(),
-            'selectedOffer' => DB::table('rt_offline_offers')->where('id', $r->query('offer'))->first(),
-            'calendar' => DB::table('rt_offline_inventory as i')->join('rt_offline_rooms as r', 'r.id', '=', 'i.room_id')
-                ->select('i.*', 'r.name')->orderBy('i.date')->limit(200)->get(),
-            'photos' => DB::table('rt_offline_photos')->get(),
-            'properties' => DB::table('rt_offline_properties as p')->join('rt_hotels as h', 'h.id', '=', 'p.id')->select('p.*', 'h.name_en')->get(),
-            'rooms' => DB::table('rt_offline_rooms')->get(), 'offers' => DB::table('rt_offline_offers')->get(),
-        ]);
+        return view('admin.offline.catalog', compact('selectedProperty', 'selectedRoom', 'selectedOffer', 'selectedDay', 'properties', 'rooms', 'offers', 'calendar', 'photos', 'companies'));
     }
 
     public function property(Request $r)
@@ -83,7 +99,7 @@ final class CatalogController extends Controller
             'address' => 'required|string|max:1000', 'latitude' => 'required|numeric|between:-90,90', 'longitude' => 'required|numeric|between:-180,180',
             'timezone' => 'required|timezone', 'description' => 'nullable|string|max:5000', 'phone' => 'nullable|string|max:40',
             'stars' => 'required|integer|between:0,5', 'published' => 'required|boolean']);
-        DB::transaction(function () use ($data, $r) {
+        $id = DB::transaction(function () use ($data, $r) {
             $id = $data['id'] ?? (string) Str::uuid();
             if (! empty($data['id'])) {
                 DB::table('rt_offline_properties')->where('id', $id)->lockForUpdate()->firstOrFail();
@@ -92,9 +108,11 @@ final class CatalogController extends Controller
                 'latitude' => $data['latitude'], 'longitude' => $data['longitude'], 'star_rating' => $data['stars'], 'updated_at' => now()]);
             DB::table('rt_offline_properties')->updateOrInsert(['id' => $id], array_intersect_key($data, array_flip(['kind', 'timezone', 'description', 'phone', 'published'])) + ['updated_at' => now()]);
             $this->audit($r, 'property.saved', $id, array_diff_key($data, ['id' => true]));
+
+            return $id;
         });
 
-        return back()->with('success', 'Property saved.');
+        return redirect()->route('admin.offline.index', ['property' => $id])->with('success', 'Hotel / Apartment saved. Add a room type below.');
     }
 
     public function room(Request $r)
@@ -102,7 +120,7 @@ final class CatalogController extends Controller
         $d = $r->validate(['id' => 'nullable|uuid', 'property_id' => 'required|uuid|exists:rt_offline_properties,id',
             'name' => 'required|string|max:255', 'max_adults' => 'required|integer|between:1,10',
             'max_children' => 'required|integer|between:0,6', 'max_child_age' => 'required|integer|between:0,17']);
-        DB::transaction(function () use ($r, $d) {
+        $id = DB::transaction(function () use ($r, $d) {
             $id = $d['id'] ?? (string) Str::uuid();
             if (! empty($d['id'])) {
                 $old = DB::table('rt_offline_rooms')->where('id', $id)->lockForUpdate()->firstOrFail();
@@ -112,9 +130,11 @@ final class CatalogController extends Controller
             DB::table('rt_offline_rooms')->updateOrInsert(['id' => $id], $d + ['updated_at' => now()]);
             DB::table('rt_offline_offers')->where('room_id', $id)->increment('version');
             $this->audit($r, 'room.saved', $id, $d);
+
+            return $id;
         });
 
-        return back()->with('success', 'Room saved.');
+        return redirect()->route('admin.offline.index', ['room' => $id])->with('success', 'Room type saved. Add an offer below.');
     }
 
     public function offer(Request $r)
@@ -139,17 +159,21 @@ final class CatalogController extends Controller
             'policy.contract_deadline' => 'nullable|date', 'policy.public_terms' => 'required|string|max:3000',
             'policy.tiers' => 'present|array', 'policy.tiers.*.start_at' => 'nullable|date', 'policy.tiers.*.end_at' => 'nullable|date',
             'policy.tiers.*.penalty_cents' => 'required|integer|min:0|max:100000000']);
-        abort_unless($d['all_companies'] || count($d['company_ids']) > 0, 422, 'Select at least one company.');
+        if (! $d['all_companies'] && count($d['company_ids']) === 0) {
+            throw ValidationException::withMessages(['company_ids' => 'Select at least one company.']);
+        }
         $timezone = DB::table('rt_offline_rooms as r')->join('rt_offline_properties as p', 'p.id', '=', 'r.property_id')->where('r.id', $d['room_id'])->value('p.timezone');
         foreach ($d['policy']['tiers'] as &$tier) {
             foreach (['start_at', 'end_at'] as $boundary) {
                 $tier[$boundary] = empty($tier[$boundary]) ? null : CarbonImmutable::parse($tier[$boundary], $timezone)->utc()->toISOString();
             }
-            abort_if($tier['start_at'] && $tier['end_at'] && $tier['end_at'] <= $tier['start_at'], 422, 'Penalty end must follow its start.');
+            if ($tier['start_at'] && $tier['end_at'] && $tier['end_at'] <= $tier['start_at']) {
+                throw ValidationException::withMessages(['policy.tiers' => 'Penalty end must follow its start.']);
+            }
         }
         unset($tier);
 
-        DB::transaction(function () use ($d, $r) {
+        $id = DB::transaction(function () use ($d, $r) {
             $id = $d['id'] ?? (string) Str::uuid();
             unset($d['id']);
             if ($old = DB::table('rt_offline_offers')->where('id', $id)->lockForUpdate()->first()) {
@@ -162,9 +186,11 @@ final class CatalogController extends Controller
             $d['policy'] = json_encode($d['policy'], JSON_THROW_ON_ERROR);
             DB::table('rt_offline_offers')->updateOrInsert(['id' => $id], $d + ['version' => $version, 'updated_at' => now()]);
             $this->audit($r, 'offer.saved', $id, $d + ['version' => $version]);
+
+            return $id;
         });
 
-        return back()->with('success', 'Offer saved. Pending booking snapshots remain unchanged.');
+        return redirect()->route('admin.offline.index', ['offer' => $id])->with('success', 'Offer saved. Add nightly costs and stock below. Pending booking snapshots remain unchanged.');
     }
 
     public function calendar(Request $r)
@@ -172,18 +198,27 @@ final class CatalogController extends Controller
         $d = $r->validate(['offer_id' => 'required|uuid|exists:rt_offline_offers,id', 'date' => 'required|date_format:Y-m-d',
             'net_cents' => 'required|integer|min:1|max:100000000', 'remaining' => 'required|integer|min:0|max:10000',
             'expected_remaining' => 'nullable|integer|min:0', 'reason' => 'required|string|max:1000']);
-        DB::transaction(function () use ($d, $r) {
+        $saved = DB::transaction(function () use ($d, $r) {
             $offer = DB::table('rt_offline_offers')->where('id', $d['offer_id'])->lockForUpdate()->firstOrFail();
             DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', [$offer->room_id.':'.$d['date']]);
             $row = DB::table('rt_offline_inventory')->where('room_id', $offer->room_id)->where('date', $d['date'])->lockForUpdate()->first();
-            abort_unless($row ? isset($d['expected_remaining']) && (int) $row->remaining === (int) $d['expected_remaining'] : ! isset($d['expected_remaining']), 409, 'Inventory changed; reload before editing.');
+            if ($row ? ! isset($d['expected_remaining']) || (int) $row->remaining !== (int) $d['expected_remaining'] : isset($d['expected_remaining'])) {
+                return false;
+            }
             DB::table('rt_offline_inventory')->updateOrInsert(['room_id' => $offer->room_id, 'date' => $d['date']], ['remaining' => $d['remaining']]);
             DB::table('rt_offline_prices')->updateOrInsert(['offer_id' => $offer->id, 'date' => $d['date']], ['net_cents' => $d['net_cents']]);
             DB::table('rt_offline_offers')->where('id', $offer->id)->increment('version');
             $this->audit($r, 'calendar.saved', $offer->id, ['date' => $d['date'], 'previous_remaining' => $row?->remaining, 'remaining' => $d['remaining'], 'net_cents' => $d['net_cents'], 'reason' => $d['reason']]);
-        });
 
-        return back()->with('success', 'Nightly cost and room-pool inventory saved.');
+            return true;
+        });
+        if (! $saved) {
+            abort_if($r->expectsJson(), 409, 'Inventory changed; reload before editing.');
+
+            return back()->withInput()->withErrors(['calendar' => 'Inventory changed or this room already has stock for that date. Load the date below and review the current stock before saving again.']);
+        }
+
+        return redirect()->route('admin.offline.index', ['offer' => $d['offer_id'], 'date' => $d['date']])->with('success', 'Nightly cost and room-pool inventory saved.');
     }
 
     public function upload(Request $r)
@@ -204,7 +239,7 @@ final class CatalogController extends Controller
             throw $e;
         }
 
-        return back()->with('success', 'Photo saved.');
+        return redirect()->route('admin.offline.index', ['property' => $r->input('property_id')])->with('success', 'Photo saved.');
     }
 
     private function audit(Request $r, string $action, string $id, array $details = []): void
