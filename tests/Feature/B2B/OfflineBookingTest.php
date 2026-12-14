@@ -246,7 +246,7 @@ final class OfflineBookingTest extends TestCase
         $this->assertDatabaseHas('rt_offline_offers', ['id' => $f['offer'], 'all_companies' => true]);
         $day = ['offer_id' => $f['offer'], 'date' => $f['input']['checkin'], 'net_cents' => '5000', 'expected_remaining' => '1', 'remaining' => '2', 'reason' => 'Verified two-room allotment'];
         $this->post('/admin/offline-deals/calendar', $day)->assertSessionHasNoErrors()->assertRedirect();
-        $this->post('/admin/offline-deals/calendar', $day)->assertConflict();
+        $this->postJson('/admin/offline-deals/calendar', $day)->assertConflict();
         $this->assertDatabaseHas('rt_admin_audit_logs', ['actor_user_id' => $admin->id, 'action' => 'offline.calendar.saved']);
         $d['quote_token'] = app(OfflineCatalog::class)->quote($c, $u->id, $f['input'])['quote_token'];
         $d['accepted_policy_version'] = 3;
