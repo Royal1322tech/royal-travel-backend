@@ -11,6 +11,22 @@ Artisan::command('inspire', function () {
 // Requires Laravel scheduler on the server (php artisan schedule:run every minute).
 Schedule::command('loyalty:sync')->hourly()->withoutOverlapping();
 
+// Reference rates expire 24h after their rate time; refresh well before that.
+// Skipped (with a log line) where no Open Exchange Rates app id is configured.
+Schedule::command('royal:fx-sync')
+    ->everySixHours()
+    ->withoutOverlapping(30)
+    ->runInBackground()
+    ->when(function (): bool {
+        $appId = config('services.open_exchange_rates.app_id');
+        if (is_string($appId) && trim($appId) !== '') {
+            return true;
+        }
+        \Illuminate\Support\Facades\Log::info('royal:fx-sync skipped: Open Exchange Rates app id is not configured.');
+
+        return false;
+    });
+
 Schedule::command('bookings:reconcile-b2b-hotels')
     ->everyMinute()
     ->withoutOverlapping(15);
