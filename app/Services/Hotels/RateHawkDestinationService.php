@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Locale;
 use Throwable;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Worldwide destination autocomplete and destination-token resolution shared by
@@ -80,49 +81,146 @@ final class RateHawkDestinationService
     /**
      * @return array{success: bool, code: string, scope: string, destinations: list<array>}
      */
-    public function autocomplete(string $query, string $language = 'en', int $limit = self::DEFAULT_LIMIT): array
-    {
-        $query = $this->normalizeQuery($query);
-        if (mb_strlen($query) < self::MIN_QUERY || mb_strlen($query) > self::MAX_QUERY) {
-            throw new InvalidArgumentException('Query must be between 2 and 100 characters.');
-        }
-        if (!in_array($language, self::LANGUAGES, true)) {
-            throw new InvalidArgumentException('Unsupported language.');
-        }
-        $limit = max(1, min(self::MAX_LIMIT, $limit));
-        $scope = self::scope();
+   public function autocomplete(
+    string $query,
+    string $language = 'en',
+    int $limit = self::DEFAULT_LIMIT
+): array {
+    $query = $this->normalizeQuery($query);
 
-        if ($scope === 'sandbox_known') {
-            return $this->result(true, 'OK', $scope, array_slice($this->matchLegacy($query, $language, true), 0, $limit));
-        }
-
-        $environment = (string) config('services.ratehawk.environment', 'sandbox');
-        $key = self::CACHE_PREFIX . $environment . ':' . $language . ':' . hash('sha256', mb_strtolower($query));
-
-        $cached = Cache::get($key);
-        if (is_array($cached) && isset($cached['code'], $cached['destinations'])) {
-            return $this->result($cached['code'] === 'OK', $cached['code'], $scope,
-                array_slice($cached['destinations'], 0, $limit));
-        }
-
-        try {
-            $destinations = $this->fetchRegions($query, $language);
-        } catch (Throwable $exception) {
-            // Never log the query payload headers or credentials; class name only.
-            Log::warning('RateHawk destination autocomplete unavailable', [
-                'exception' => get_class($exception),
-            ]);
-            Cache::put($key, ['code' => 'DESTINATION_SEARCH_UNAVAILABLE', 'destinations' => []],
-                self::FAILURE_CACHE_TTL_SECONDS);
-
-            return $this->result(false, 'DESTINATION_SEARCH_UNAVAILABLE', $scope, []);
-        }
-
-        Cache::put($key, ['code' => 'OK', 'destinations' => $destinations],
-            $destinations === [] ? self::EMPTY_CACHE_TTL_SECONDS : self::CACHE_TTL_SECONDS);
-
-        return $this->result(true, 'OK', $scope, array_slice($destinations, 0, $limit));
+    if (
+        mb_strlen($query) < self::MIN_QUERY ||
+        mb_strlen($query) > self::MAX_QUERY
+    ) {
+        throw new InvalidArgumentException(
+            'Query must be between 2 and 100 characters.'
+        );
     }
+
+    if (!in_array($language, self::LANGUAGES, true)) {
+        throw new InvalidArgumentException(
+            'Unsupported language.'
+        );
+    }
+
+    $limit = max(1, min(self::MAX_LIMIT, $limit));
+
+    $scope = self::scope();
+
+    $environment = (string) config(
+        'services.ratehawk.environment',
+        'sandbox'
+    );
+
+    // Preserve restricted sandbox destinations.
+    if ($scope === 'sandbox_known') {
+        return $this->result(
+            true,
+            'OK',
+            $scope,
+            array_slice(
+                $this->matchLegacy($query, $language, true),
+                0,
+                $limit
+            )
+        );
+    }
+
+    // Search imported GeoNames destinations in Sandbox.
+    // Run before checking RateHawk cache.
+    if ($scope === 'all' && $environment === 'sandbox') {
+        $matches = $this->matchGeoNames(
+            $query,
+            $language,
+            $limit
+        );
+
+        if ($matches !== []) {
+            return $this->result(
+                true,
+                'OK',
+                $scope,
+                $matches
+            );
+        }
+    }
+
+    // Existing RateHawk cache.
+    $key = self::CACHE_PREFIX
+        . $environment
+        . ':'
+        . $language
+        . ':'
+        . hash('sha256', mb_strtolower($query));
+
+    $cached = Cache::get($key);
+
+    if (
+        is_array($cached) &&
+        isset($cached['code'], $cached['destinations'])
+    ) {
+        return $this->result(
+            $cached['code'] === 'OK',
+            $cached['code'],
+            $scope,
+            array_slice(
+                $cached['destinations'],
+                0,
+                $limit
+            )
+        );
+    }
+
+    // Existing RateHawk destination search.
+    try {
+        $destinations = $this->fetchRegions(
+            $query,
+            $language
+        );
+    } catch (Throwable $exception) {
+
+        Log::warning(
+            'RateHawk destination autocomplete unavailable',
+            [
+                'exception' => get_class($exception),
+            ]
+        );
+
+        Cache::put(
+            $key,
+            [
+                'code' => 'DESTINATION_SEARCH_UNAVAILABLE',
+                'destinations' => [],
+            ],
+            self::FAILURE_CACHE_TTL_SECONDS
+        );
+
+        return $this->result(
+            false,
+            'DESTINATION_SEARCH_UNAVAILABLE',
+            $scope,
+            []
+        );
+    }
+
+    Cache::put(
+        $key,
+        [
+            'code' => 'OK',
+            'destinations' => $destinations,
+        ],
+        $destinations === []
+            ? self::EMPTY_CACHE_TTL_SECONDS
+            : self::CACHE_TTL_SECONDS
+    );
+
+    return $this->result(
+        true,
+        'OK',
+        $scope,
+        array_slice($destinations, 0, $limit)
+    );
+}
 
     /**
      * Resolve a destination token into supplier search location parameters.
@@ -340,4 +438,70 @@ final class RateHawkDestinationService
             'destinations' => array_values($destinations),
         ];
     }
+
+
+    private function matchGeoNames(
+    string $query,
+    string $language,
+    int $limit
+): array {
+    $query = mb_strtolower(trim($query));
+
+    if (mb_strlen($query) < 2) {
+        return [];
+    }
+
+    $query = str_replace(
+        ['\\', '%', '_'],
+        ['\\\\', '\\%', '\\_'],
+        $query
+    );
+
+    $pattern = '%' . $query . '%';
+    $prefix = $query . '%';
+
+    return DB::table('rt_destinations')
+        ->where(function ($builder) use ($pattern) {
+            $builder
+                ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                ->orWhereRaw('LOWER(ascii_name) LIKE ?', [$pattern])
+                ->orWhereRaw('LOWER(country_name) LIKE ?', [$pattern])
+                ->orWhereRaw('LOWER(alternate_names) LIKE ?', [$pattern]);
+        })
+        ->orderByRaw(
+            'CASE
+                WHEN LOWER(name) = ? THEN 0
+                WHEN LOWER(name) LIKE ? THEN 1
+                WHEN LOWER(ascii_name) LIKE ? THEN 1
+                WHEN LOWER(country_name) LIKE ? THEN 2
+                ELSE 3
+            END',
+            [$query, $prefix, $prefix, $prefix]
+        )
+        ->orderByDesc('population')
+        ->limit($limit)
+        ->get()
+        ->map(function ($city) use ($language) {
+            $name = $city->name;
+
+            if ($language === 'ar') {
+                foreach (explode(',', $city->alternate_names ?? '') as $alias) {
+                    if (preg_match('/^\p{Arabic}[\p{Arabic}\s\-]*$/u', $alias)) {
+                        $name = $alias;
+                        break;
+                    }
+                }
+            }
+
+            return [
+                'id' => 'geoname:' . $city->geoname_id,
+                'type' => 'city',
+                'name' => $name,
+                'country' => $city->country_name,
+                'country_code' => $city->country_code,
+                'parent' => null,
+            ];
+        })
+        ->all();
+}
 }

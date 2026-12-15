@@ -1,4 +1,3 @@
-
 @php
     $hotels = $hotels ?? [];
     $searchPerformed = $searchPerformed ?? false;
@@ -13,7 +12,7 @@
     $selectedSort = request('sort', 'recommended');
     $contentUnavailable = $contentUnavailable ?? 0;
     $contentChecked = $contentChecked ?? 0;
-    $filterBaseParams = request()->only(['search', 'destination', 'occupancy', 'checkin', 'checkout', 'residency']);
+    $filterBaseParams = request()->only(['search', 'destination', 'destination_label', 'occupancy', 'checkin', 'checkout', 'residency']);
     $resetFilterUrl = url()->current() . '?' . http_build_query($filterBaseParams);
 
     $isAdminHotelSearch = request()->routeIs('admin.hotels.index');
@@ -44,6 +43,28 @@
 
     $selectedDestinationData = $destinations[$selectedDestination]
         ?? $destinations['dubai'];
+
+    // Only the admin uses the dynamic destination picker; preserve other consumers.
+    $initialDestinations = [];
+    $selectedLabel = $destinations[$selectedDestination]['label'] ?? $selectedDestination;
+    if ($isAdminHotelSearch) {
+        $selectedLabel = (string) request('destination_label', $selectedLabel);
+        if (\App\Services\Hotels\RateHawkDestinationService::scope() === 'all'
+            && \Illuminate\Support\Facades\Schema::hasTable('rt_destinations')) {
+            $cities = \Illuminate\Support\Facades\DB::table('rt_destinations');
+            $initialDestinations = (clone $cities)->orderByDesc('population')->limit(20)->get()
+                ->map(fn ($city) => [
+                    'id' => 'geoname:' . $city->geoname_id,
+                    'label' => $city->name . ', ' . $city->country_name,
+                ])->all();
+            if (preg_match('/^geoname:([0-9]+)$/D', $selectedDestination, $matches)) {
+                $city = $cities->where('geoname_id', $matches[1])->first();
+                if ($city) {
+                    $selectedLabel = $city->name . ', ' . $city->country_name;
+                }
+            }
+        }
+    }
 
     $occupancyOptions = [
         '1-2' => ['rooms' => 1, 'adults' => 2],
@@ -107,19 +128,6 @@
         >
             @if ($isAdminHotelSearch)
                 <input type="hidden" name="search" value="1">
-                <input
-                    type="hidden"
-                    name="latitude"
-                    id="hotel-latitude"
-                    value="{{ $selectedDestinationData['latitude'] }}"
-                >
-                <input
-                    type="hidden"
-                    name="longitude"
-                    id="hotel-longitude"
-                    value="{{ $selectedDestinationData['longitude'] }}"
-                >
-                <input type="hidden" name="radius" value="10000">
                 <input type="hidden" name="currency" value="USD">
                 <input type="hidden" name="language" value="en">
                 <input
@@ -135,12 +143,28 @@
                 {{-- Destination --}}
                 <div class="block">
                     <label
-                        for="hotel-destination"
+                        for="{{ $isAdminHotelSearch ? 'hotel-destination-toggle' : 'hotel-destination' }}"
                         class="mb-2 block text-sm font-semibold text-[#02143C]"
                     >
                         Destination
                     </label>
 
+                    @if ($isAdminHotelSearch)
+                        <div id="hotel-destination-picker" style="position:relative">
+                            <input type="hidden" name="destination" id="hotel-destination" value="{{ $selectedDestination }}">
+                            <input type="hidden" name="destination_label" id="hotel-destination-label" value="{{ $selectedLabel }}">
+                            <button type="button" id="hotel-destination-toggle" aria-expanded="false" aria-controls="hotel-destination-panel"
+                                class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" style="display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left">
+                                <span id="hotel-destination-caption" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ $selectedLabel }}</span><span aria-hidden="true">⌄</span>
+                            </button>
+                            <div id="hotel-destination-panel" hidden style="position:absolute;top:calc(100% + 6px);left:0;min-width:100%;width:320px;max-width:calc(100vw - 48px);z-index:1000;background:white;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 24px #0f172a20;padding:8px">
+                                <input id="hotel-destination-query" type="search" autocomplete="off" placeholder="Search city or country" aria-label="Search city or country" class="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                                <div id="hotel-destination-options" style="max-height:240px;overflow-y:auto;margin-top:6px"></div>
+                                <p id="hotel-destination-status" role="status" class="px-2 py-2 text-xs text-slate-500"></p>
+                            </div>
+                        </div>
+                        <a href="https://www.geonames.org/" class="text-xs text-slate-500" target="_blank" rel="noopener noreferrer">Location data: GeoNames</a>
+                    @else
                     <select
                         id="hotel-destination"
                         name="destination"
@@ -158,6 +182,7 @@
                             </option>
                         @endforeach
                     </select>
+                    @endif
                 </div>
 
                 {{-- Check In --}}
@@ -706,8 +731,99 @@
         document.addEventListener('DOMContentLoaded', function () {
             const form = document.getElementById('hotel-search-form');
             const destination = document.getElementById('hotel-destination');
-            const latitude = document.getElementById('hotel-latitude');
-            const longitude = document.getElementById('hotel-longitude');
+            const query = document.getElementById('hotel-destination-query');
+            const label = document.getElementById('hotel-destination-label');
+            const status = document.getElementById('hotel-destination-status');
+            const picker = document.getElementById('hotel-destination-picker');
+            const toggle = document.getElementById('hotel-destination-toggle');
+            const panel = document.getElementById('hotel-destination-panel');
+            const options = document.getElementById('hotel-destination-options');
+            const caption = document.getElementById('hotel-destination-caption');
+            const initial = @json($initialDestinations);
+            let timer, controller, revision = 0;
+            function closePicker() {
+                panel.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+                clearTimeout(timer);
+                controller?.abort();
+                ++revision;
+            }
+            function render(items) {
+                options.replaceChildren();
+                const seen = new Set();
+                for (const item of items) {
+                    if (!item.id || seen.has(item.id)) continue;
+                    seen.add(item.id);
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = item.label;
+                    button.className = 'w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100 focus:bg-slate-100';
+                    button.style.display = 'block';
+                    if (item.id === destination.value) button.style.background = '#f1f5f9';
+                    button.addEventListener('click', () => {
+                        destination.value = item.id;
+                        label.value = item.label;
+                        caption.textContent = item.label;
+                        closePicker();
+                        toggle.focus();
+                    });
+                    options.append(button);
+                }
+            }
+            toggle.addEventListener('click', () => {
+                if (!panel.hidden) { closePicker(); return; }
+                panel.hidden = false;
+                toggle.setAttribute('aria-expanded', 'true');
+                query.value = '';
+                render(initial);
+                status.textContent = 'Search to find more destinations.';
+                query.focus();
+            });
+            document.addEventListener('click', event => {
+                if (!picker.contains(event.target)) closePicker();
+            });
+            picker.addEventListener('keydown', event => {
+                if (event.key === 'Escape') { event.preventDefault(); closePicker(); toggle.focus(); }
+                if (event.key === 'Enter' && event.target === query) event.preventDefault();
+                if (event.key === 'ArrowDown' && event.target === query) {
+                    event.preventDefault(); options.querySelector('button')?.focus();
+                }
+            });
+            query.addEventListener('input', () => {
+                clearTimeout(timer);
+                controller?.abort();
+                const current = ++revision;
+                const q = query.value.trim();
+                if (q.length < 2) {
+                    render(initial);
+                    status.textContent = 'Enter at least two characters.';
+                    return;
+                }
+                render([]);
+                status.textContent = 'Searching destinations...';
+                timer = setTimeout(async () => {
+                    controller = new AbortController();
+                    try {
+                        const url = new URL(@json(url('/admin/hotels/destinations')), window.location.origin);
+                        url.search = new URLSearchParams({q, language: /[\u0600-\u06ff]/.test(q) ? 'ar' : 'en', limit: '10'});
+                        const response = await fetch(url, {signal: controller.signal, headers: {Accept: 'application/json'}});
+                        if (!response.ok) throw new Error('Request failed');
+                        const result = await response.json();
+                        if (result.success === false) throw new Error('Search unavailable');
+                        if (current !== revision) return;
+                        const rows = result.data ?? result.destinations ?? [];
+                        if (!Array.isArray(rows)) throw new Error('Invalid response');
+                        const items = rows.filter(row => typeof row.id === 'string' && row.name)
+                            .map(row => ({id: row.id, label: [row.name, row.country].filter(Boolean).join(', ')}));
+                        render(items);
+                        status.textContent = items.length ? 'Choose a destination from the list.' : 'No matching destinations.';
+                    } catch (error) {
+                        if (error.name !== 'AbortError' && current === revision) {
+                            status.textContent = 'Destination search unavailable. Please retry.';
+                        }
+                    }
+                }, 300);
+            });
             const occupancy = document.getElementById('hotel-occupancy');
             const adults = document.getElementById('hotel-adults');
             const submitButton = document.getElementById('hotel-search-submit');
@@ -718,24 +834,20 @@
                 '3-6': 6
             };
 
-            function updateDestination() {
-                const option = destination.options[destination.selectedIndex];
-
-                latitude.value = option.dataset.latitude || '';
-                longitude.value = option.dataset.longitude || '';
-            }
-
             function updateOccupancy() {
                 adults.value = occupancyAdults[occupancy.value] || 2;
             }
 
-            destination.addEventListener('change', updateDestination);
             occupancy.addEventListener('change', updateOccupancy);
 
-            form.addEventListener('submit', function () {
-                updateDestination();
+            form.addEventListener('submit', function (event) {
                 updateOccupancy();
 
+                if (!destination.value) {
+                    event.preventDefault();
+                    toggle.focus();
+                    return;
+                }
                 if (!form.checkValidity()) {
                     return;
                 }

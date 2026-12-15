@@ -29,38 +29,85 @@ final class RegistrationDocuments
 
     public const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-    public static function rules(bool $withDocuments, bool $agency): array
-    {
-        $required = $withDocuments ? 'required' : 'nullable';
-        $formats = 'mimetypes:application/pdf,image/jpeg,image/png';
+    public static function rules(
+    bool $withDocuments,
+    bool $agency,
+    bool $isPersonalAccount = false
+): array {
+    $documentsRequired = $withDocuments && !$isPersonalAccount;
 
-        return [
-            'company_logo' => [$required, 'file', 'mimetypes:image/jpeg,image/png,image/webp', 'max:2048'],
-            'contact_id_document' => [$required, 'file', $formats, 'max:5120'],
-            'commercial_registration' => [$required, 'file', $formats, 'max:10240'],
-            'tourism_license' => [
-                Rule::requiredIf($withDocuments && $agency),
-                Rule::prohibitedIf(!$agency),
-                'nullable', 'file', $formats, 'max:10240',
-            ],
-            'tax_certificate' => [$required, 'file', $formats, 'max:10240'],
-        ];
+    $required = $documentsRequired ? 'required' : 'nullable';
+
+    $formats = 'mimetypes:application/pdf,image/jpeg,image/png';
+
+    return [
+        'company_logo' => [
+            $required,
+            'file',
+            'mimetypes:image/jpeg,image/png,image/webp',
+            'max:2048',
+        ],
+
+        'contact_id_document' => [
+            $required,
+            'file',
+            $formats,
+            'max:5120',
+        ],
+
+        'commercial_registration' => [
+            $required,
+            'file',
+            $formats,
+            'max:10240',
+        ],
+
+        'tourism_license' => [
+            Rule::requiredIf($documentsRequired && $agency),
+            Rule::prohibitedIf(!$agency && !$isPersonalAccount),
+            'nullable',
+            'file',
+            $formats,
+            'max:10240',
+        ],
+
+        'tax_certificate' => [
+            $required,
+            'file',
+            $formats,
+            'max:10240',
+        ],
+    ];
+}
+
+   public function missingFields(
+    string $companyId,
+    bool $agency,
+    bool $isPersonalAccount = false
+): array {
+    if ($isPersonalAccount) {
+        return [];
     }
 
-    public function missingFields(string $companyId, bool $agency): array
-    {
-        $availableTypes = $this->query($companyId)->get()
-            ->filter(fn ($file) => $this->available($file, $companyId))
-            ->pluck('document_type')->all();
-        $missing = [];
-        foreach (self::FIELDS as $field => $type) {
-            if (($agency || $type !== 'tourism_license') && !in_array($type, $availableTypes, true)) {
-                $missing[$field] = self::TYPES[$type];
-            }
+    $availableTypes = $this->query($companyId)
+        ->get()
+        ->filter(fn ($file) => $this->available($file, $companyId))
+        ->pluck('document_type')
+        ->all();
+
+    $missing = [];
+
+    foreach (self::FIELDS as $field => $type) {
+        if (
+            ($agency || $type !== 'tourism_license')
+            && !in_array($type, $availableTypes, true)
+        ) {
+            $missing[$field] = self::TYPES[$type];
         }
-
-        return $missing;
     }
+
+    return $missing;
+}
 
     /** Called inside the registration transaction. Keep attempted paths for rollback. */
     public function store(string $companyId, int $userId, array $data, array &$paths): void

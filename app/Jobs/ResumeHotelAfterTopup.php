@@ -25,7 +25,7 @@ final class ResumeHotelAfterTopup implements ShouldQueue {
    if($b->status==='confirmed'){$state='confirmed';}
    elseif(Carbon::parse($r->expires_at)->isPast()){$state='expired';}
    else {
-    abort_unless(bccomp((string)$b->approved_total,bcdiv((string)$r->amount_cents,'100',2),6)===0,409);
+    abort_unless(bccomp((string)$b->approved_total,bcdiv((string)BankTopupService::walletCredit($r),'100',2),6)===0,409);
     $request=Request::create('/','POST',['accept_price'=>true],[],[],['REMOTE_ADDR'=>$r->client_ip??'127.0.0.1']);
     $request->attributes->set('authenticated_company_id',$r->company_id);$request->setUserResolver(fn()=>$u);
     $response=app(BookingConfirmationController::class)->confirm($request,$r->booking_id,app(RateHawkBookingOrchestrator::class));

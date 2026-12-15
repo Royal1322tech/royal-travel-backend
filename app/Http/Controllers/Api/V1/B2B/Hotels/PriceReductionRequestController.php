@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Cache;
 
 final class PriceReductionRequestController extends Controller
 {
@@ -38,6 +39,34 @@ final class PriceReductionRequestController extends Controller
                 ->where('company_id',$companyId)->where('customer_user_id',$request->user()->id)
                 ->where('service_type','hotel')->exists(), 422, 'Invalid booking reference.');
         }
+
+        // Automatically retrieve the existing Royal B2B price
+// when displayed_price is not provided by the client.
+if (!isset($data['displayed_price'])) {
+
+    $cacheKey = 'b2b_reduce_price:' . hash('sha256', json_encode([
+        (string) config('services.ratehawk.environment', 'sandbox'),
+        strtolower($companyId),
+        (string) $request->user()->getAuthIdentifier(),
+        (int) $data['supplier_hid'],
+        mb_strtolower(trim($data['room_name'])),
+        $data['checkin'],
+        $data['checkout'],
+        (int) $data['adults'],
+        (int) ($data['children'] ?? 0),
+        $data['currency'],
+    ]));
+
+    $cached = Cache::get($cacheKey);
+
+    $cachedPrice = is_array($cached)
+        ? ($cached['price'] ?? null)
+        : null;
+
+    if (is_numeric($cachedPrice) && (float) $cachedPrice > 0) {
+        $data['displayed_price'] = $cachedPrice;
+    }
+}
         $path = null;
         try {
             if ($request->hasFile('attachment')) {
@@ -70,18 +99,53 @@ final class PriceReductionRequestController extends Controller
             if ($path) Storage::disk('local')->delete($path);
             throw $e;
         }
-        return response()->json(['success'=>true,'message'=>'Request submitted for review.',
-            'data'=>['id'=>$id,'request_no'=>$no,'status'=>'new']],201)->header('Cache-Control','no-store');
+       return response()->json([
+    'success' => true,
+    'message' => 'Request submitted for review.',
+    'data' => [
+        'id' => $id,
+        'request_no' => $no,
+        'status' => 'new',
+        'currency' => $data['currency'],
+        'displayed_price' => $data['displayed_price'] ?? null,
+        'requested_price' => $data['requested_price'],
+    ],
+], 201)->header('Cache-Control', 'no-store');
     }
 
     public function index(Request $request): JsonResponse
-    {
-        $companyId = $request->attributes->get('authenticated_company_id');
-        abort_unless(is_string($companyId) && Str::isUuid($companyId), 403);
-        $rows = DB::table('rt_price_reduction_requests')
-            ->where('company_id',$companyId)->where('customer_user_id',$request->user()->id)
-            ->select('id','request_no','hotel_name','room_name','checkin','checkout','currency',
-                'requested_price','status','created_at')->orderByDesc('created_at')->paginate(15);
-        return response()->json(['success'=>true,'data'=>$rows])->header('Cache-Control','no-store');
-    }
+{
+    $companyId = $request->attributes->get(
+        'authenticated_company_id'
+    );
+
+    abort_unless(
+        is_string($companyId) && Str::isUuid($companyId),
+        403
+    );
+
+    $rows = DB::table('rt_price_reduction_requests')
+        ->where('company_id', $companyId)
+        ->where('customer_user_id', $request->user()->id)
+        ->select(
+            'id',
+            'request_no',
+            'hotel_name',
+            'room_name',
+            'checkin',
+            'checkout',
+            'currency',
+            'displayed_price',
+            'requested_price',
+            'status',
+            'created_at'
+        )
+        ->orderByDesc('created_at')
+        ->paginate(15);
+
+    return response()->json([
+        'success' => true,
+        'data' => $rows,
+    ])->header('Cache-Control', 'no-store');
+}
 }

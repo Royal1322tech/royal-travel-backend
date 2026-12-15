@@ -23,8 +23,9 @@ final class BankAccountController extends Controller
             'account_number' => 'required|string|max:255',
             'iban' => 'required|string|max:255',
             'is_active' => 'required|boolean',
+            'currency' => 'sometimes|required|in:USD,EGP,SAR',
         ]);
-        $data['currency'] = 'USD';
+        if ($id === null) $data['currency'] ??= 'USD';
 
         DB::transaction(function () use ($request, $id, $data) {
             $before = null;

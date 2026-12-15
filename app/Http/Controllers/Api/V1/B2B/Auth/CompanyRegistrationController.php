@@ -37,12 +37,15 @@ class CompanyRegistrationController extends Controller
         'multipart/form-data'
     );
 
-    $attachmentRules = RegistrationDocuments::rules(
-        $multipart
-            || $request->boolean('registration_documents_required')
-            || $request->allFiles() !== [],
-        $request->input('business_type') === 'travel_agency',
-    );
+   $isPersonalAccount = $request->boolean('is_personal_account');
+
+$attachmentRules = RegistrationDocuments::rules(
+    $multipart
+        || $request->boolean('registration_documents_required')
+        || $request->allFiles() !== [],
+    $request->input('business_type') === 'travel_agency',
+    $isPersonalAccount
+);
 
     $data = $request->validate([
         'legal_name' => ['required', 'string', 'max:255'],

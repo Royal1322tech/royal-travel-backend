@@ -159,8 +159,11 @@ public function index(Request $request): View
 
     public function edit(Company $company, RegistrationDocuments $documents): View
     {
-        $missingDocuments = $documents->missingFields($company->id, $company->business_type === 'travel_agency');
-
+       $documents->missingFields(
+    $company->id,
+    $company->business_type === 'travel_agency',
+    (bool) $company->is_personal_account
+);
         return view('admin.companies.edit', compact('company', 'missingDocuments'));
     }
 

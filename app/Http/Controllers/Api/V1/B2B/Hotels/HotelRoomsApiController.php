@@ -312,6 +312,60 @@ final class HotelRoomsApiController extends Controller
             ];
         }
 
+        // Cache existing Royal B2B prices for Reduce Price requests.
+$priceGroups = [];
+
+$adults = collect($search['guests'])->sum('adults');
+
+$children = collect($search['guests'])->sum(
+    fn ($guest) => count($guest['children'] ?? [])
+);
+
+foreach ($public as $room) {
+    $roomName = trim((string) ($room['room_name'] ?? ''));
+
+    if ($roomName === '') {
+        continue;
+    }
+
+    $price = $room['price']['agency_purchase_price'] ?? null;
+
+    $cacheKey = 'b2b_reduce_price:' . hash('sha256', json_encode([
+        $this->environment(),
+        strtolower($companyId),
+        (string) $userId,
+        (int) $hid,
+        mb_strtolower($roomName),
+        $search['checkin'],
+        $search['checkout'],
+        (int) $adults,
+        (int) $children,
+        $displayCurrency,
+    ]));
+
+    $priceGroups[$cacheKey][] =
+        ($room['price']['verified'] ?? false) === true
+        && is_numeric($price)
+        && (float) $price > 0
+        && ($room['price']['currency'] ?? null) === $displayCurrency
+            ? (string) $price
+            : null;
+}
+
+foreach ($priceGroups as $cacheKey => $prices) {
+    $uniquePrices = array_values(array_unique($prices, SORT_REGULAR));
+
+    $resolvedPrice = count($uniquePrices) === 1
+        ? $uniquePrices[0]
+        : null;
+
+    Cache::put(
+        $cacheKey,
+        ['price' => $resolvedPrice],
+        now()->addMinutes(15)
+    );
+}
+
         $token = bin2hex(random_bytes(24));
 
         Cache::put(

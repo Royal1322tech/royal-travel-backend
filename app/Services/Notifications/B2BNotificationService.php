@@ -5,6 +5,7 @@ namespace App\Services\Notifications;
 use App\Events\B2BNotificationChanged;
 use App\Modules\Operations\Models\B2BNotification;
 use Illuminate\Support\Facades\DB;
+use App\Jobs\SendB2BPushNotification;
 
 class B2BNotificationService
 {
@@ -93,6 +94,7 @@ class B2BNotificationService
                 $companyId,
                 $userId
             );
+            $this->dispatchFirebasePush($notification);
 
             return $notification;
         });
@@ -177,4 +179,46 @@ class B2BNotificationService
             }
         });
     }
+
+
+    private function dispatchFirebasePush(
+    B2BNotification $notification
+): void {
+
+    if (!config('firebase.enabled')) {
+        return;
+    }
+
+    $notificationId = (string) $notification->id;
+    $companyId = $notification->company_id;
+    $userId = $notification->user_id;
+
+    DB::afterCommit(function () use (
+        $notificationId,
+        $companyId,
+        $userId
+    ) {
+
+        try {
+
+            $devices = DB::table('rt_b2b_device_tokens')
+                ->where('company_id', $companyId)
+                ->where('user_id', $userId)
+                ->where('is_active', true)
+                ->pluck('id');
+
+            foreach ($devices as $deviceId) {
+
+                SendB2BPushNotification::dispatch(
+                    $notificationId,
+                    (string) $deviceId
+                );
+            }
+
+        } catch (\Throwable $exception) {
+
+            report($exception);
+        }
+    });
+}
 }

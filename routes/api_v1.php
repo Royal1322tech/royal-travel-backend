@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\B2C\Hotels\HotelSearchController as B2CHotelSear
 use App\Http\Controllers\Api\V1\B2B\Hotels\HotelRoomsApiController;
 use App\Http\Controllers\Api\V1\B2B\Bookings\BookingDraftController;
 use App\Http\Controllers\Api\V1\B2B\B2BNotificationController;
+use App\Http\Controllers\Api\V1\B2B\B2BDeviceTokenController;
 
 /*
 |--------------------------------------------------------------------------
@@ -437,6 +438,21 @@ Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
         Route::delete('/{hid}', [$controller,'destroy'])->whereNumber('hid')->name('destroy');
     });
 
+    Route::prefix('b2b/notifications')
+    ->middleware(['auth:sanctum', 'throttle:30,1'])
+    ->group(function () {
+
+        Route::post('/device-tokens', [
+            B2BDeviceTokenController::class,
+            'store'
+        ])->name('b2b.notifications.device-tokens.store');
+
+        Route::delete('/device-tokens/{deviceId}', [
+            B2BDeviceTokenController::class,
+            'destroy'
+        ])->whereUuid('deviceId')
+          ->name('b2b.notifications.device-tokens.destroy');
+    });
 
 
     require __DIR__.'/bank_topup_api.php';
