@@ -14,6 +14,10 @@
 .rc-doc-name{overflow-wrap:anywhere;display:block;margin-bottom:12px}
 .rc-doc .rc-actions{justify-content:flex-start;gap:8px;margin-top:auto}
 .rc-doc .rc-btn{padding:7px 12px}
+.rc-id-value{display:block;width:fit-content;max-width:100%;margin:6px 0 8px;overflow-wrap:anywhere;user-select:text}
+.rc-id-actions{justify-content:flex-start}
+.rc-id-actions .rc-btn{min-height:44px}
+.rc-id-actions .rc-btn:focus-visible{outline:2px solid #b7731e;outline-offset:3px}
 </style>
 <div class="rc">
 <a href="{{ route('admin.companies.index') }}" style="color:#64748b;text-decoration:none">← Back to companies</a>
@@ -28,6 +32,14 @@
 @if(session('success'))<div class="rc-alert" role="status">{{ session('success') }}</div>@endif
 @if($errors->any())<div class="rc-alert rc-error" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <section class="rc-card"><h2>Company Information</h2><div class="rc-fields">
+<div>
+    <small>Company ID</small>
+    <code class="rc-id-value" id="company-id-value" dir="ltr">{{ $company->id }}</code>
+    <div class="rc-actions rc-id-actions">
+        <button class="rc-btn" id="copy-company-id" type="button" aria-label="Copy Company ID">Copy</button>
+        <small id="company-id-copy-status" role="status"></small>
+    </div>
+</div>
 @foreach(['Legal Name'=>$company->legal_name,'Business Type'=>$company->business_type,'Registration Number'=>$company->registration_no,'Country'=>$company->country_code,'City'=>$company->city,'Employees'=>$company->employee_count ?? '—','Address'=>$company->address,'Created'=>$company->created_at?->format('d M Y')] as $label=>$value)<div><small>{{ $label }}</small><strong>{{ $value ?? '—' }}</strong></div>@endforeach
 </div></section>
 <section class="rc-card" aria-labelledby="registration-documents-heading">
@@ -71,3 +83,26 @@
 <section class="rc-card"><h2>Company Users</h2><div class="rc-scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th></tr></thead><tbody>@forelse($members as $member)<tr><td>{{ $member->name }}</td><td>{{ $member->email }}</td><td>{{ $member->role_code }}</td><td><span class="rc-badge">{{ ucfirst($member->status) }}</span></td></tr>@empty<tr><td colspan="4">No users found.</td></tr>@endforelse</tbody></table></div></section>
 </div>
 @endsection
+@push('scripts')
+<script>
+    document.getElementById('copy-company-id').addEventListener('click', async () => {
+        const value = document.getElementById('company-id-value');
+        const status = document.getElementById('company-id-copy-status');
+        status.textContent = '';
+
+        try {
+            await navigator.clipboard.writeText(value.textContent.trim());
+            status.textContent = 'Company ID copied.';
+        } catch {
+            const selection = window.getSelection();
+            if (selection) {
+                const range = document.createRange();
+                range.selectNodeContents(value);
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+            status.textContent = 'Copy unavailable. You can copy the Company ID manually.';
+        }
+    });
+</script>
+@endpush
