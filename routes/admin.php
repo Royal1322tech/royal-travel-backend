@@ -449,6 +449,7 @@ Route::prefix('admin/support-tickets')->name('admin.support.')->middleware(['aut
  $c=\App\Http\Controllers\Admin\SupportTicketController::class;
  Route::get('/',[$c,'index'])->name('index');
  Route::get('/{ticket}',[$c,'show'])->whereUuid('ticket')->name('show');
+ Route::get('/{ticket}/attachment',[$c,'attachment'])->whereUuid('ticket')->name('attachment');
  Route::post('/{ticket}',[$c,'update'])->whereUuid('ticket')->middleware(['admin.permission:bookings.manage','throttle:10,1,admin-support-update:'])->name('update');
 });
 
