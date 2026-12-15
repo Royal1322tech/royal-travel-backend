@@ -1,15 +1,15 @@
 # Offline Deals — React / Flutter contract
 
-Local implementation on `feat/offline-deals`, based on `origin/main` `240b41e`. **Not deployed.** PR56 and its subsequent fixes retained; PR57 funding remains absent/shelved. Examples are synthetic, not Staging E2E evidence.
+The existing Offline Deals endpoints are in Staging backend `2f833954fc689ffa8bf463feded067c1c28dfa8e`. The discovery and adult-only offers fixes below were tested locally against that revision and await deployment. PR57 remains shelved. Examples illustrate the contract. Authenticated Staging discovery and client E2E are unverified.
 
 ## Transport, scope and money
 
-Base path: `/api/v1` (future Staging base `https://staging-api.royalis.tech/api/v1`).
+Base path: `/api/v1` (Staging base `https://staging-api.royalis.tech/api/v1`).
 All endpoints below require `Authorization: Bearer <existing Sanctum B2B token>` and `Accept: application/json`. JSON POSTs additionally use `Content-Type: application/json`. The existing token must contain `b2b:access` and exactly one `company:<uuid>` ability; active membership/company approval and named permissions are checked. No client company ID is trusted.
 
 Money named `*_minor` is integer **USD cents**. Offline selling prices are already marked up by the existing Royal B2B rule, then the company rule, once. Never apply client markup. Quotes are scoped to company **and user**; offline booking reads/actions/documents are scoped to their creator and company. Revoking offer visibility blocks new quotes/submissions; existing booked snapshots remain accessible to their rightful owner.
 
-## NEW endpoints
+## Existing Offline Deals endpoints
 
 | Method / path | Permission | Rate/minute | Result |
 |---|---|---:|---|
@@ -19,7 +19,7 @@ Money named `*_minor` is integer **USD cents**. Offline selling prices are alrea
 | POST `/b2b/offline-bookings` | `bookings.create` | 10 | 201 `{data: booking_state}`; **Idempotency-Key required** |
 | GET `/b2b/offline-bookings/{booking_uuid}` | `bookings.view` | 30 | 200 `{data: booking_state}` |
 
-Offers query: `checkin`, `checkout` (`YYYY-MM-DD`), `residency` (2-character nationality), `guests` room array, e.g. URL-encoded `guests[0][adults]=2&guests[0][children][0]=8`. Same room/date bounds as quoting below. Offers data is an array of the card shape below; it is not paginated. Read other offers here before selecting an offer. Photos require bearer authorization: Flutter downloads bytes; React uses an authenticated fetch/blob, not an unauthenticated `<img>` URL.
+Offers query: `checkin`, `checkout` (`YYYY-MM-DD`), `residency` (2-character nationality), `guests` room array, e.g. URL-encoded `guests[0][adults]=2&guests[0][children][0]=8`. Use the same room and date bounds as quoting below. Omit the `children` query key for rooms with adults only. This now defaults to an empty list. Offers data is an array of the card shape below; it is not paginated. Read other offers here before selecting an offer. Photos require bearer authorization: Flutter downloads bytes; React uses an authenticated fetch/blob, not an unauthenticated `<img>` URL.
 
 ### Quote
 
@@ -113,7 +113,68 @@ Strings nullable where shown; integer amounts preserve null versus zero; confirm
 
 No Admin response timeout. A blocked confirmation retains its hold and shows its actionable inventory error to Admin. No positive refund can exceed the verified capture. Approved/settled refund fields refer to the **agency wallet**, not a fabricated end-customer payment; keep these in authorized B2B financial UI, never customer documents.
 
-## CHANGED existing endpoints / contracts
+## Discovery changes to existing endpoints
+
+Both GET endpoints use the existing B2B bearer token and `hotels.view`. Common query fields are `q` (trimmed, 2–100 characters), `language` (`en` default or `ar`), `limit`, and new optional `source=mixed|offline` (default `mixed`). Discovery requires a published property with at least one published offer visible to the active company. It does not check stay dates, stock, price or occupancy. Check availability through offers and quotes once the stay is selected. Responses are private and non-cacheable.
+
+### Hotel name suggestions
+
+`GET /api/v1/b2b/hotels/suggest?q=Carlton&language=en&limit=10` (60/minute, limit 1–10, default 10). `data` contains the existing supplier rows first in their existing order, followed by matching offline rows up to the combined limit. Use `source=offline` for a dedicated offline list, including when supplier suggestions already fill the limit. Both modes use local data. The `scope` field continues to describe supplier coverage.
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "scope": "sandbox_known",
+  "data": [{
+    "source": "offline",
+    "property_id": "98a72b1f-7f53-4332-a4ab-15e420448e51",
+    "name": "* The Carlton Moscow",
+    "address": null,
+    "city": null,
+    "country_code": null,
+    "latitude": 55.7574662,
+    "longitude": 37.6130731
+  }]
+}
+```
+
+`property_id` is a UUID string. `name` is a display string. `address`, `city` and `country_code` are strings or null. Coordinates are numbers or null and identify the property's point. Supplier rows keep their existing numeric `hid` and fields. Offline rows carry no `hid` or destination `id`.
+
+### Destination suggestions and offline property matches
+
+`GET /api/v1/b2b/destinations?q=Moscow&language=en&limit=10` (30/minute, limit 1–20, default 10). `data` retains existing supplier/legacy destinations (`id`, `type`, `name`, `country`, `country_code`, `parent`), with current Sandbox constraints. Matching offline properties appear in a separate `offline_properties` array, with its own limit and the same row shape as above. Matching uses the stored hotel name, city or address. Clients must display these as **properties**. Their coordinates are suitable for a property pin and do not define a city center or region.
+
+```json
+{
+  "success": true,
+  "code": "OK",
+  "scope": "sandbox_known",
+  "data": [],
+  "offline_properties": [{
+    "source": "offline",
+    "property_id": "98a72b1f-7f53-4332-a4ab-15e420448e51",
+    "name": "* The Carlton Moscow",
+    "address": null,
+    "city": null,
+    "country_code": null,
+    "latitude": 55.7574662,
+    "longitude": 37.6130731
+  }],
+  "source_status": {"ratehawk": "available"}
+}
+```
+
+Treat absent `offline_properties` as `[]`. Mixed mode adds `source_status.ratehawk: available|unavailable` when offline matches are present, including a 200 fallback when supplier autocomplete fails. With no authorized offline match, the existing supplier failure response remains 503 `DESTINATION_SEARCH_UNAVAILABLE`. Offline-only mode skips supplier autocomplete, returns `data: []`, always includes `offline_properties` (possibly empty), and reports `source_status.ratehawk: excluded`. The existing Staging `sandbox_known` scope uses local legacy city suggestions. `available` in that mode means the city lookup succeeded, even when it yielded zero matches. Errors include 401 unauthenticated, 403 forbidden, 422 invalid query, 429 throttled. Empty successful searches use empty lists.
+
+### Selection routing for React and Flutter
+
+- Parse hotel results as supplier or offline. Key offline rows by `property_id` (or `offline:<uuid>`) and preserve the existing supplier HID flow. In the destination picker display `offline_properties` as a separate group of direct property selections. Keep the existing city/region selection behavior.
+- Selecting an offline row keeps the current check-in, checkout, nationality and per-room adults/child ages. If stay inputs are missing, collect them before querying offers. React can reuse `offlineOffersPath(propertyId, stayQuery(criteria))` and its existing offline offers page. Flutter can open its offers screen with the UUID and the same stay parameters.
+- Both clients then call `GET /api/v1/b2b/offline-properties/{property_id}/offers?checkin=2027-01-10&checkout=2027-01-12&residency=eg&guests%5B0%5D%5Badults%5D=2`. For each child add `guests[roomIndex][children][childIndex]=age`. The response remains `{"data":[<offer cards>]}` or `{"data":[]}` when no offer fits. Quote uses the existing JSON route with `"rooms":[{"adults":2,"children":[]}]` for adults only. Route offline results exclusively through the offline offers and quote flow. Supplier rooms/select/prebook and numeric HID parsing apply to supplier rows.
+- Deployed React `02bbc27` already has an offline offers page for result cards and map markers. Its hotel-name parser currently accepts numeric HIDs only, and the destination parser reads only `data`. The two discovery pickers still need the handling above. Flutter source and runtime were not verified.
+
+## Existing search, map and booking integrations
 
 ### Mixed hotel search
 

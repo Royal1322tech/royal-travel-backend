@@ -10,6 +10,7 @@ use App\Services\Hotels\HotelAreaMapService;
 use App\Services\Hotels\HotelAreaService;
 use App\Services\Hotels\HotelCatalogService;
 use App\Services\Hotels\RateHawkDestinationService;
+use App\Services\Offline\OfflineCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -22,7 +23,7 @@ use Illuminate\Validation\Rule;
 final class HotelMapSearchController extends Controller
 {
     /** GET /api/v1/b2b/hotels/suggest?q=&language=&limit= */
-    public function suggest(Request $request, HotelCatalogService $catalog): JsonResponse
+    public function suggest(Request $request, HotelCatalogService $catalog, OfflineCatalog $offline): JsonResponse
     {
         if (is_string($q = $request->query('q'))) {
             $request->merge(['q' => trim($q)]);
@@ -31,16 +32,24 @@ final class HotelMapSearchController extends Controller
             'q' => ['required', 'string', 'min:' . RateHawkDestinationService::MIN_QUERY, 'max:' . RateHawkDestinationService::MAX_QUERY],
             'language' => ['sometimes', Rule::in(['en', 'ar'])],
             'limit' => ['sometimes', 'integer', 'between:1,' . HotelCatalogService::SUGGEST_LIMIT],
+            'source' => ['sometimes', Rule::in(['mixed', 'offline'])],
         ]);
         $language = $data['language'] ?? 'en';
         $sandbox = HotelAreaService::sandboxOnly();
+        $limit = (int) ($data['limit'] ?? HotelCatalogService::SUGGEST_LIMIT);
+        $hotels = ($data['source'] ?? 'mixed') === 'offline' ? [] : $catalog->suggest($data['q'], $language, $limit, $sandbox);
+        if (count($hotels) < $limit) {
+            $hotels = array_merge($hotels, $offline->suggestProperties(
+                $request->attributes->get('authenticated_company_id'), $data['q'], $language, $limit - count($hotels),
+            ));
+        }
 
         return response()->json([
             'success' => true,
             'code' => 'OK',
             'scope' => $sandbox ? 'sandbox_known' : 'all',
-            'data' => $catalog->suggest($data['q'], $language, (int) ($data['limit'] ?? HotelCatalogService::SUGGEST_LIMIT), $sandbox),
-        ]);
+            'data' => $hotels,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     /** GET /api/v1/b2b/hotel-areas?city= */

@@ -24,6 +24,41 @@ final class OfflineCatalog
                 'p.kind', 'p.timezone', 'p.description', 'p.phone', 'h.name_en', 'h.address_en', 'h.latitude', 'h.longitude', 'h.star_rating');
     }
 
+    /**
+     * Discover published, company-visible properties before dates and occupancy are chosen.
+     * Location text is used for matching only. Coordinates identify the property itself.
+     */
+    public function suggestProperties(string $company, string $query, string $language, int $limit, bool $matchLocation = false): array
+    {
+        $like = '%'.addcslashes(mb_strtolower(trim($query)), '\\%_').'%';
+        $name = $language === 'ar' ? 'coalesce(h.name_ar, h.name_en)' : 'h.name_en';
+
+        return $this->visible($company)
+            ->where(function ($filter) use ($like, $matchLocation) {
+                $filter->whereRaw('lower(h.name_en) LIKE ?', [$like])->orWhereRaw('lower(h.name_ar) LIKE ?', [$like]);
+                if ($matchLocation) {
+                    $filter->orWhereRaw('lower(h.city_name) LIKE ?', [$like])
+                        ->orWhereRaw('lower(h.address_en) LIKE ?', [$like])
+                        ->orWhereRaw('lower(h.address_ar) LIKE ?', [$like]);
+                }
+            })
+            ->select('p.id', 'h.city_name', 'h.country_code', 'h.latitude', 'h.longitude')
+            ->selectRaw("$name as name")
+            ->selectRaw(($language === 'ar' ? 'coalesce(h.address_ar, h.address_en)' : 'h.address_en').' as address')
+            ->distinct()
+            ->orderBy('name')->orderBy('p.id')->limit($limit)->get()
+            ->map(fn ($property) => [
+                'source' => 'offline',
+                'property_id' => $property->id,
+                'name' => $property->name,
+                'address' => $property->address,
+                'city' => $property->city_name,
+                'country_code' => $property->country_code,
+                'latitude' => $property->latitude === null ? null : (float) $property->latitude,
+                'longitude' => $property->longitude === null ? null : (float) $property->longitude,
+            ])->all();
+    }
+
     public function calculate(string $company, array $data): array
     {
         $data['rooms'] = array_map(fn ($room) => ['adults' => (int) $room['adults'], 'children' => array_map('intval', $room['children'])], $data['rooms']);
@@ -138,7 +173,7 @@ final class OfflineCatalog
             $lon = (float) $params['longitude'];
             $radius = (int) ($params['radius'] ?? 10000);
             $query->whereRaw('6371000 * 2 * asin(sqrt(least(1.0, power(sin(radians(h.latitude - ?) / 2),2) + cos(radians(?)) * cos(radians(h.latitude)) * power(sin(radians(h.longitude - ?) / 2),2)))) <= ?', [$lat, $lat, $lon, $radius]);
-        } else {
+        } elseif (empty($params['property_id'])) {
             $availability = 'location_required';
 
             // Region IDs cannot be equated to an offline city. Caller must resolve a geographic centre.
@@ -162,7 +197,8 @@ final class OfflineCatalog
             $photo = $photos->first();
             $cards[] = ['id' => 'offline:'.$offer->property_id.':'.$offer->id, 'source' => 'offline', 'property_key' => 'offline:'.$offer->property_id, 'property_id' => $offer->property_id,
                 'offer_id' => $offer->id, 'hid' => null, 'name' => $offer->name_en, 'address' => $offer->address_en, 'stars' => $offer->star_rating,
-                'latitude' => (float) $offer->latitude, 'longitude' => (float) $offer->longitude, 'board' => $offer->board,
+                'latitude' => $offer->latitude === null ? null : (float) $offer->latitude,
+                'longitude' => $offer->longitude === null ? null : (float) $offer->longitude, 'board' => $offer->board,
                 'description' => $offer->description, 'max_adults' => (int) $offer->max_adults, 'max_children' => (int) $offer->max_children,
                 'max_child_age' => (int) $offer->max_child_age, 'room_name' => $offer->room_name, 'kind' => $offer->kind,
                 'image' => $photo ? url('/api/v1/b2b/offline-photos/'.$photo) : null,
