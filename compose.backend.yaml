@@ -74,6 +74,27 @@ services:
       retries: 3
       start_period: 10s
 
+  # Runs ResumeHotelAfterTopup, which calls RateHawk: needs egress. Keep
+  # --timeout < REDIS_QUEUE_RETRY_AFTER and --timeout < stop_grace_period, so a
+  # running confirmation is neither redelivered nor killed by a deploy.
+  default-worker:
+    <<: *app
+    user: www-data
+    command: ["php", "artisan", "queue:work", "redis", "--queue=default", "--sleep=1", "--tries=1", "--timeout=120", "--memory=128"]
+    stop_signal: SIGTERM
+    stop_grace_period: 150s
+    mem_limit: 256m
+    cpus: 0.50
+    networks: [internal, egress]
+    environment:
+      REDIS_QUEUE_RETRY_AFTER: "150"
+    healthcheck:
+      test: ["CMD", "php", "docker/php/queue-health.php"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   nginx:
     image: ${NGINX_IMAGE:?NGINX_IMAGE is required}
     restart: unless-stopped
