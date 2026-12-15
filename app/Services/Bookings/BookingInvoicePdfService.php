@@ -14,11 +14,16 @@ final class BookingInvoicePdfService
 
     public function renderDocument(string $view, array $data): string
     {
-        $branding = app(BookingDocumentBranding::class)->resolve($data['booking_id'] ?? null);
         $options = new Options();
         $options->set('isRemoteEnabled', false);
         $options->set('isPhpEnabled', false);
         $options->set('isJavascriptEnabled', false);
+
+        if ($view === 'invoices.voucher') {
+            return $this->output($view, $data, [], $options);
+        }
+
+        $branding = app(BookingDocumentBranding::class)->resolve($data['booking_id'] ?? null);
 
         try {
             return $this->output($view, $data, $branding, $options);

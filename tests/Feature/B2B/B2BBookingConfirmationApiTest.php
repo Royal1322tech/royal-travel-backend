@@ -197,7 +197,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
     }
 
     #[\PHPUnit\Framework\Attributes\DataProvider('logoFormats')]
-    public function test_company_logo_voucher_scope_and_fallback(string $extension, string $mime): void
+    public function test_voucher_uses_royal_branding_with_or_without_a_valid_company_logo(string $extension, string $mime): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
         $company = $this->company();
@@ -227,6 +227,11 @@ final class B2BBookingConfirmationApiTest extends TestCase
             ->assertJsonMissingPath('data.total')->assertJsonMissingPath('data.cancellation.supplier_deadline')->json('data');
         $this->assertSame(['company_name', 'logo_available'], array_keys($voucher['branding']));
         $this->assertTrue($voucher['branding']['logo_available']);
+        $html = view('invoices.voucher', ['invoice' => $voucher, 'branding' => $brand->resolve($booking)])->render();
+        $royalLogo = base64_encode(file_get_contents(public_path('images/branding/royal-logo.webp')));
+        $this->assertStringContainsString('data:image/jpeg;base64,' . $royalLogo, $html);
+        $this->assertStringNotContainsString(base64_encode($png), $html);
+        $this->assertStringNotContainsString($voucher['company_name'], $html);
         $this->assertSame('Voucher-' . $voucher['booking_no'] . '.pdf', $attachments[1]->getFilename());
         $download = $this->get("/api/v1/b2b/bookings/$booking/voucher/download")->assertOk();
         $this->assertStringStartsWith('%PDF-', $download->getContent());
