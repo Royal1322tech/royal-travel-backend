@@ -770,6 +770,18 @@
                 </div>
 
                 <div class="std-info">
+                    @if($ticket->attachment)
+                        @php($attachment = json_decode($ticket->attachment, true, flags: JSON_THROW_ON_ERROR))
+                        <div class="std-field">
+                            <span class="std-label">Ticket attachment</span>
+                            <span class="std-value">{{ $attachment['filename'] }}</span>
+                            @if($attachment['mime_type'] !== 'application/pdf')
+                                <a class="std-btn" href="{{ route('admin.support.attachment', $ticket->id) }}" target="_blank" rel="noopener">View image</a>
+                            @endif
+                            <a class="std-btn" href="{{ route('admin.support.attachment', ['ticket' => $ticket->id, 'download' => 1]) }}">Download {{ $attachment['mime_type'] === 'application/pdf' ? 'PDF' : 'attachment' }}</a>
+                        </div>
+                    @endif
+
 
                     <div class="std-field">
                         <span class="std-label">Ticket ID</span>

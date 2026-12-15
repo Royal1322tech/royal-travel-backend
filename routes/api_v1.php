@@ -361,6 +361,7 @@ Route::middleware(['auth:sanctum','b2b.api.permission:bookings.view','throttle:3
  Route::get('/b2b/tickets/categories',[$c,'categories']);
  Route::get('/b2b/tickets',[$c,'index']);
  Route::get('/b2b/tickets/{ticket}',[$c,'show'])->whereUuid('ticket');
+ Route::get('/b2b/tickets/{ticket}/attachment',[$c,'attachment'])->whereUuid('ticket')->name('api.v1.b2b.tickets.attachment');
  Route::get('/b2b/bookings/{booking}/tickets',[$c,'forBooking'])->whereUuid('booking');
  Route::post('/b2b/bookings/{booking}/tickets',[$c,'store'])->whereUuid('booking')->middleware('throttle:5,1,b2b-ticket-create:');
  Route::post('/b2b/tickets/{ticket}/messages',[$c,'reply'])->whereUuid('ticket')->middleware('throttle:10,1,b2b-ticket-reply:');

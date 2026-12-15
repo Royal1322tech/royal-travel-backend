@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\B2B;
 
 use App\Models\User;
+use Dompdf\Dompdf;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Illuminate\Support\Str;
 use Tests\Support\B2BBookingApiFixtures;
 use Tests\TestCase;
@@ -65,10 +69,11 @@ final class B2BSupportTicketApiTest extends TestCase
         $bookingId = $this->confirmedBooking($user, $token, $companyId);
 
         $created = $this->open($token, $bookingId)->assertCreated()
-            ->assertJsonPath('status', 'open')->assertJsonPath('booking_id', $bookingId);
+            ->assertJsonPath('status', 'open')->assertJsonPath('booking_id', $bookingId)->assertJsonPath('attachment', null);
         $this->assertArrayNotHasKey('request_key', $created->json());
         $this->assertArrayNotHasKey('request_hash', $created->json());
         $this->assertMatchesRegularExpression('/^TKT-[A-Z0-9]{16}$/', $created->json('ticket_no'));
+        $this->as($token)->getJson('/api/v1/b2b/tickets/'.$created->json('id').'/attachment')->assertNotFound();
 
         $replay = $this->open($token, $bookingId)->assertOk();
         $this->assertSame($created->json('id'), $replay->json('id'));
@@ -194,6 +199,125 @@ final class B2BSupportTicketApiTest extends TestCase
             $this->open($token, $bookingId, 'throttle-key-' . str_pad((string) $i, 8, '0', STR_PAD_LEFT))->assertCreated();
         }
         $this->open($token, $bookingId, 'throttle-key-99999999')->assertStatus(429);
+    }
+
+    private function upload(string $token, string $booking, UploadedFile $file, string $key = 'attachment-key-001')
+    {
+        return $this->as($token)->withHeaders(['Accept' => 'application/json', 'Idempotency-Key' => $key])
+            ->post("/api/v1/b2b/bookings/{$booking}/tickets", $this->ticketBody(['attachment' => $file]));
+    }
+
+    public function test_attachment_formats_and_download_metadata(): void
+    {
+        $disk = Storage::fake('local');
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        $booking = $this->confirmedBooking($user, $token, $company);
+        $pdf = new Dompdf;
+        $pdf->loadHtml('<p>Synthetic support ticket document</p>');
+        $pdf->render();
+        $pdfBytes = $pdf->output();
+        $image = imagecreatetruecolor(16, 16);
+        foreach (['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'pdf' => 'application/pdf'] as $ext => $mime) {
+            if ($ext === 'pdf') {
+                $bytes = $pdfBytes;
+            } else {
+                ob_start();
+                match ($ext) {
+                    'jpg' => imagejpeg($image),
+                    'png' => imagepng($image),
+                    'webp' => imagewebp($image),
+                };
+                $bytes = ob_get_clean();
+            }
+            $ticket = $this->upload($token, $booking, UploadedFile::fake()->createWithContent('customer.'.$ext, $bytes), 'attachment-format-'.$ext)
+                ->assertCreated()->assertJsonPath('attachment.mime_type', $mime)->assertJsonPath('attachment.size_bytes', strlen($bytes))
+                ->assertJsonPath('attachment.filename', 'ticket-attachment.'.$ext)->json();
+            $url = '/api/v1/b2b/tickets/'.$ticket['id'].'/attachment';
+            $this->assertSame($url, $ticket['attachment']['url']);
+            $this->assertEqualsCanonicalizing(['mime_type', 'size_bytes', 'filename', 'url'], array_keys($ticket['attachment']));
+            $response = $this->as($token)->get($url)->assertOk()->assertHeader('Content-Type', $mime)
+                ->assertHeader('X-Content-Type-Options', 'nosniff');
+            $disposition = $ext === 'pdf' ? 'attachment' : 'inline';
+            $response->assertHeader('Content-Disposition', $disposition.'; filename=ticket-attachment.'.$ext);
+            $this->assertSame($bytes, $response->streamedContent());
+            $this->get($url.'?download=1')->assertHeader('Content-Disposition', 'attachment; filename=ticket-attachment.'.$ext);
+            $this->getJson('/api/v1/b2b/tickets/'.$ticket['id'])->assertJsonPath('ticket.attachment', $ticket['attachment']);
+        }
+        $this->assertCount(4, $disk->allFiles());
+    }
+
+    public function test_attachment_rejects_spoofed_oversize_and_non_file_values(): void
+    {
+        $disk = Storage::fake('local');
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        $booking = $this->confirmedBooking($user, $token, $company);
+        $this->upload($token, $booking, UploadedFile::fake()->createWithContent('fake.png', '<svg onload="alert(1)"></svg>'))
+            ->assertUnprocessable()->assertJsonValidationErrors('attachment');
+        $this->upload($token, $booking, UploadedFile::fake()->createWithContent('broken.pdf', "%PDF-1.7\nstartxref\n0\n%%EOF"))
+            ->assertUnprocessable()->assertJsonValidationErrors('attachment');
+        $this->upload($token, $booking, UploadedFile::fake()->image('oversize.png')->size(5121))
+            ->assertUnprocessable()->assertJsonValidationErrors('attachment');
+        $this->open($token, $booking, body: ['attachment' => ['a', 'b']])->assertUnprocessable()->assertJsonValidationErrors('attachment');
+        $this->assertSame(0, DB::table('rt_support_tickets')->where('booking_id', $booking)->count());
+        $this->assertSame([], $disk->allFiles());
+    }
+
+    public function test_attachment_replays_and_is_private_to_the_owner_and_authorized_admin(): void
+    {
+        $disk = Storage::fake('local');
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        [, $coworker] = $this->member($company);
+        [, $outsider] = $this->member($this->company());
+        $booking = $this->confirmedBooking($user, $token, $company);
+        $png = UploadedFile::fake()->image('test.png');
+        $ticket = $this->upload($token, $booking, $png)->assertCreated()->json('id');
+        $this->upload($token, $booking, $png)->assertOk()->assertJsonPath('id', $ticket);
+        $this->upload($token, $booking, UploadedFile::fake()->image('other.png', 16, 16))->assertConflict();
+        $this->assertCount(1, $disk->allFiles());
+        $url = "/api/v1/b2b/tickets/{$ticket}/attachment";
+        foreach ([$coworker, $outsider] as $other) {
+            $this->as($other)->getJson($url)->assertNotFound();
+        }
+        $this->withoutToken();
+        $this->app['auth']->forgetGuards();
+        $this->getJson($url)->assertUnauthorized();
+        $adminUrl = "/admin/support-tickets/{$ticket}";
+        $this->withHeader('Accept', 'text/html')->get($adminUrl.'/attachment')->assertRedirect(route('admin.login'));
+        $this->withSession(['auth_portal' => 'admin'])->actingAs($this->admin(['dashboard.view']))
+            ->get($adminUrl.'/attachment')->assertForbidden();
+        $viewer = $this->admin(['bookings.view']);
+        $this->withSession(['auth_portal' => 'b2b'])->actingAs($viewer)->get($adminUrl.'/attachment')->assertForbidden();
+        $this->withoutVite()->withSession(['auth_portal' => 'admin'])->actingAs($viewer);
+        $this->get($adminUrl)->assertOk()->assertSee('View image')->assertSee('Download attachment')->assertDontSee('support-tickets/'.$ticket.'.png');
+        $this->get($adminUrl.'/attachment')->assertOk()->assertHeader('Content-Disposition', 'inline; filename=ticket-attachment.png');
+        $this->get($adminUrl.'/attachment?download=1')->assertOk()->assertHeader('Content-Disposition', 'attachment; filename=ticket-attachment.png');
+        $disk->delete($disk->allFiles());
+        $this->get($adminUrl.'/attachment')->assertNotFound();
+    }
+
+    public function test_storage_failure_rolls_back_ticket_message_and_partially_written_file(): void
+    {
+        $disk = Storage::fake('local');
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        $booking = $this->confirmedBooking($user, $token, $company);
+        $adapter = Mockery::mock();
+        $adapter->shouldReceive('put')->once()->andReturnUsing(function ($path) use ($disk) {
+            $disk->put($path, 'partial write');
+
+            return false;
+        });
+        $adapter->shouldReceive('delete')->once()->andReturnUsing(fn ($path) => $disk->delete($path));
+        Storage::shouldReceive('disk')->with('local')->andReturn($adapter);
+        $messages = DB::table('rt_support_ticket_messages')->count();
+        $this->upload($token, $booking, UploadedFile::fake()->image('test.png'))->assertStatus(503)
+            ->assertJsonPath('message', 'Ticket attachment storage is temporarily unavailable.');
+        $this->assertSame(0, DB::table('rt_support_tickets')->where('booking_id', $booking)->count());
+        $this->assertSame($messages, DB::table('rt_support_ticket_messages')->count());
+        $this->assertSame([], $disk->allFiles());
     }
 
     // ---------------------------------------------------------------- Admin
