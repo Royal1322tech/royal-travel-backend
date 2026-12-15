@@ -55,7 +55,7 @@ echo "Pulling images for commit ${DEPLOY_SHA}"
 snapshot="$(mktemp -d "backups/realtime-${DEPLOY_SHA:0:12}-XXXXXXXX")"
 install -m 600 compose.backend.yaml "$snapshot/compose.backend.yaml"
 install -m 600 .env "$snapshot/runtime.env"
-for service in php nginx reverb broadcast-worker; do
+for service in php nginx reverb broadcast-worker default-worker; do
   container="royal-staging-backend-${service}-1"
   if image="$(docker inspect --format '{{.Config.Image}}' "$container" 2>/dev/null)"; then
     printf '%s %s\n' "$service" "$image" >> "$snapshot/images"
@@ -88,8 +88,8 @@ echo "Running Laravel migrations"
 
 echo "Starting backend containers"
 mv -f -- "$candidate" compose.backend.yaml
-docker compose -f compose.backend.yaml up -d --force-recreate --wait --wait-timeout 120 --no-build php nginx reverb broadcast-worker
-for service in php nginx reverb broadcast-worker; do
+docker compose -f compose.backend.yaml up -d --force-recreate --wait --wait-timeout 120 --no-build php nginx reverb broadcast-worker default-worker
+for service in php nginx reverb broadcast-worker default-worker; do
   expected="$BACKEND_IMAGE"
   if [[ "$service" == nginx ]]; then expected="$NGINX_IMAGE"; fi
   actual="$(docker inspect --format '{{.Config.Image}}' "royal-staging-backend-${service}-1")"
