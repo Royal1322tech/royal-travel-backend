@@ -18,7 +18,7 @@ final class CatalogController extends Controller
         return $r->validate(['offer_id' => 'required|uuid', 'checkin' => 'required|date_format:Y-m-d|after_or_equal:today',
             'checkout' => 'required|date_format:Y-m-d|after:checkin', 'residency' => 'required|string|size:2',
             'rooms' => 'required|array|min:1|max:9', 'rooms.*.adults' => 'required|integer|min:1|max:10',
-            'rooms.*.children' => 'required|array|max:6', 'rooms.*.children.*' => 'integer|between:0,17']);
+            'rooms.*.children' => 'present|array|max:6', 'rooms.*.children.*' => 'integer|between:0,17']);
     }
 
     public function quote(Request $r, OfflineCatalog $catalog)
@@ -29,14 +29,15 @@ final class CatalogController extends Controller
 
     public function offers(Request $r, string $property, OfflineCatalog $catalog)
     {
-        $r->validate(['checkin' => 'required|date_format:Y-m-d|after_or_equal:today', 'checkout' => 'required|date_format:Y-m-d|after:checkin',
+        $params = $r->validate(['checkin' => 'required|date_format:Y-m-d|after_or_equal:today', 'checkout' => 'required|date_format:Y-m-d|after:checkin',
             'residency' => 'required|string|size:2', 'guests' => 'required|array|min:1|max:9',
-            'guests.*.adults' => 'required|integer|min:1|max:10', 'guests.*.children' => 'required|array|max:6',
+            'guests.*.adults' => 'required|integer|min:1|max:10', 'guests.*.children' => 'sometimes|array|max:6',
             'guests.*.children.*' => 'integer|between:0,17']);
         $company = $r->attributes->get('authenticated_company_id');
-        $offer = $catalog->visible($company)->where('p.id', $property)->firstOrFail();
-        $params = $r->only(['checkin', 'checkout', 'residency', 'guests']) + ['property_id' => $property,
-            'latitude' => $offer->latitude, 'longitude' => $offer->longitude, 'radius' => 1];
+        $catalog->visible($company)->where('p.id', $property)->firstOrFail();
+        $params['property_id'] = $property;
+        // A query string omits the children keys for rooms with adults only.
+        $params['guests'] = array_map(fn ($room) => $room + ['children' => []], $params['guests']);
 
         $cards = $catalog->candidates($company, $params, $availability);
         abort_if($availability === 'pricing_unavailable', 503, 'OFFLINE_PRICING_UNAVAILABLE');
