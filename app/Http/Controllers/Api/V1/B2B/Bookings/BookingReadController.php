@@ -44,7 +44,9 @@ final class BookingReadController extends Controller
             $query->where('b.status', $data['status']);
         }
 
-        $page = $query->paginate(20)->through(fn ($row) => $this->summary($row));
+        $page = $query->paginate(20);
+        $payments = $this->payments($page->getCollection()->pluck('id')->all());
+        $page->through(fn ($row) => $this->summary($row) + ['payment' => $payments[$row->id]]);
 
         return response()->json($page)->header('Cache-Control', 'no-store');
     }
@@ -86,11 +88,13 @@ final class BookingReadController extends Controller
             'confirmation_state'
         );
         $page = $query->orderByDesc('b.created_at')->orderByDesc('b.id')
-            ->paginate((int) ($data['per_page'] ?? 20))->withQueryString()
-            ->through(fn ($row) => $this->summary($row) + [
+            ->paginate((int) ($data['per_page'] ?? 20))->withQueryString();
+        $payments = $this->payments($page->getCollection()->pluck('id')->all());
+        $page->through(fn ($row) => $this->summary($row) + [
                 'confirmation_state' => $row->confirmation_state,
                 'confirmed_at' => $row->confirmed_at,
                 'can_resume_draft' => $row->status === 'draft' && $row->confirmation_state === null,
+                'payment' => $payments[$row->id],
             ]);
         return response()->json($page)->header('Cache-Control', 'no-store');
     }
@@ -108,6 +112,7 @@ final class BookingReadController extends Controller
             $offline->owned($booking,$companyId,$request->user()->id);
             return response()->json(['data'=>$this->summary($row)+$offline->status($booking)])->header('Cache-Control','private, no-store');
         }
+        $payment = $this->payments([$row->id])[$row->id];
         $guests = DB::table('rt_booking_guests')
             ->where('booking_id', $row->id)
             ->orderByDesc('is_lead')
@@ -125,8 +130,14 @@ final class BookingReadController extends Controller
             ])
             ->values();
 
-        return response()->json(['data' => $this->summary($row) + ['guests' => $guests, 'special_requests' => app(\App\Services\Bookings\BookingSpecialRequests::class)->read($row->id)]])
+        return response()->json(['data' => $this->summary($row) + ['payment' => $payment, 'guests' => $guests, 'special_requests' => app(\App\Services\Bookings\BookingSpecialRequests::class)->read($row->id)]])
             ->header('Cache-Control', 'no-store');
+    }
+
+    /** @return array<string, array> */
+    private function payments(array $ids): array
+    {
+        return app(\App\Services\Bookings\Deferred\DeferredPayments::class)->projectMany($ids, (int) auth()->id());
     }
 
     private function baseQuery(string $companyId)

@@ -2,16 +2,17 @@
     $permissions = app(\App\Modules\Identity\Services\PermissionService::class);
     $canCancel = $permissions->adminCan(auth()->user(), 'bookings.view') && $permissions->adminCan(auth()->user(), 'bookings.cancel');
     $canRefund = $permissions->adminCan(auth()->user(), 'account_review.view') && $permissions->adminCan(auth()->user(), 'account_review.finance');
+    $unpaidDeferred = \App\Services\Bookings\Deferred\DeferredPayments::unpaid($booking->id);
 @endphp
 @if($canCancel && $cr->sent_at === null && in_array($cr->status, ['pending_admin','awaiting_acceptance'], true))
     <form method="POST" action="{{ route('admin.bookings.cancellation.decide', [$booking->id, $cr->id]) }}">
         @csrf
         <label>Decision reason <input name="reason" maxlength="1000"></label>
         @if($cr->status === 'pending_admin')<button name="action" value="approve">Approve cancellation</button>@endif
-        <button name="action" value="reject">Reject cancellation</button>
+        @unless($unpaidDeferred)<button name="action" value="reject">Reject cancellation</button>@endunless
     </form>
 @endif
-@if($canCancel && $cr->sent_at !== null && in_array($cr->status, ['pending_supplier','manual_review'], true))
+@if($canCancel && ($cr->sent_at !== null || ($unpaidDeferred && $cr->status === 'manual_review')) && in_array($cr->status, ['pending_supplier','manual_review'], true))
     @if($cr->status === 'manual_review')
         <p>The supplier outcome is unconfirmed. Check the supplier portal or contact supplier support, then recheck here. This action only checks status.</p>
     @endif

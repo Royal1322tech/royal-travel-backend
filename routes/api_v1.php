@@ -351,6 +351,8 @@ Route::prefix('b2b/bookings')
 
 Route::post('/b2b/bookings/{booking}/confirm', [\App\Http\Controllers\Api\V1\B2B\Bookings\BookingConfirmationController::class,'confirm'])
     ->middleware(['auth:sanctum','b2b.api.permission:bookings.create','throttle:5,1,b2b-booking-confirm:'])->name('api.v1.b2b.bookings.confirm');
+Route::post('/b2b/bookings/{booking}/pay', [\App\Http\Controllers\Api\V1\B2B\Bookings\BookingConfirmationController::class,'pay'])
+    ->whereUuid('booking')->middleware(['auth:sanctum','b2b.api.permission:bookings.create','throttle:5,1,b2b-booking-pay:'])->name('api.v1.b2b.bookings.pay');
 Route::get('/b2b/bookings/{booking}/status', [\App\Http\Controllers\Api\V1\B2B\Bookings\BookingConfirmationController::class,'status'])
     ->middleware(['auth:sanctum','b2b.api.permission:bookings.view','throttle:30,1,b2b-booking-status:'])->name('api.v1.b2b.bookings.status');
 

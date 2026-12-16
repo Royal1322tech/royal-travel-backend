@@ -241,7 +241,7 @@
     <h2 style="margin-top:0">Booking Price</h2>
 
     <div class="detail-label">
-        Agency Purchase Price (charged to company wallet)
+        {{ $payment['mode'] === 'pay_later' && $payment['status'] !== 'paid' ? 'Booking Total (not paid)' : 'Agency Purchase Price (charged to company wallet)' }}
     </div>
 
     <div style="font-size:30px;font-weight:700">
@@ -259,6 +259,17 @@
 
     </div>
 
+    @if($payment['mode'] === 'pay_later')
+        <p><strong>{{ match(true) {
+            $payment['status'] === 'paid' => 'Paid',
+            $payment['cancellation_state'] === 'under_verification' => 'Cancellation under verification',
+            $payment['cancellation_state'] === 'completed' => 'Closed without payment',
+            $payment['under_review'] => 'Payment paused for Royal review',
+            default => 'Payment due before '.\Carbon\Carbon::parse($payment['deadline_at'])->format('j M Y, H:i').' UTC',
+        } }}</strong></p>
+        @if($payment['status'] !== 'paid')<p>Invoice and voucher are available after payment.</p>@endif
+    @endif
+
     <p style="color:#64748b;font-size:13px">
         Stored booking price. No payment operations are available.
     </p>
@@ -272,7 +283,7 @@
         <p>Royal cancellation deadline (UTC) {{ $cancellationPolicy['free_cancellation_until'] }}</p>
     @endif
     @if($cancellation)
-        <p>Cancellation {{ str_replace('_', ' ', $cancellation['status']) }} · Refund {{ str_replace('_', ' ', $cancellation['refund_status'] ?? 'not recorded') }}</p>
+        <p>Cancellation {{ $payment['cancellation_state'] === 'under_verification' ? 'under verification' : str_replace('_', ' ', $cancellation['status']) }} · Refund {{ str_replace('_', ' ', $cancellation['refund_status'] ?? 'not recorded') }}</p>
         @foreach(['approved_refund_cents' => 'Approved agency wallet refund', 'settled_refund_cents' => 'Settled agency wallet refund'] as $key => $label)
             @if($cancellation[$key] !== null)<p>{{ $label }} · {{ $cancellation['currency'] }} {{ number_format($cancellation[$key] / 100, 2) }}</p>@endif
         @endforeach

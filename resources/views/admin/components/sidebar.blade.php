@@ -11,6 +11,8 @@
 
             ['Account Review', 'admin.account-review.index', 'account_review.view', 'account-review', 'clipboard'],
 
+            ['Pay Later', 'admin.deferred-payments.index', 'account_review.view', 'deferred-payments', 'wallet'],
+
             ['Offline Deals', 'admin.offline.index', 'offline_deals.view', 'offline-deals', 'hotel'],
             ['Offline Bookings', 'admin.offline-bookings.index', 'bookings.view', 'offline-bookings', 'calendar'],
             ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],

@@ -122,6 +122,8 @@ final class BookingController extends Controller
             ->paginate(20)
             ->withQueryString();
 
+        $payments = app(\App\Services\Bookings\Deferred\DeferredPayments::class)->projectMany($bookings->getCollection()->pluck('id')->all());
+
         $statuses = $statusCounts->keys()->sort()->values();
 
         return view(
@@ -129,6 +131,7 @@ final class BookingController extends Controller
             compact(
                 'company',
                 'bookings',
+                'payments',
                 'employees',
                 'statuses',
                 'stats'
@@ -162,6 +165,7 @@ final class BookingController extends Controller
             ->orderByDesc('is_lead')
             ->get();
 
+        $payment = app(\App\Services\Bookings\Deferred\DeferredPayments::class)->project($booking->id);
         $service = app(BookingCancellationService::class);
         if (($booking->source ?? null)==='offline') app(\App\Services\Offline\OfflineBooking::class)->owned($booking->id,$company->id,$request->user()->id);
         $cancellation = $service->latest($booking->id);
@@ -171,7 +175,7 @@ final class BookingController extends Controller
 
         return view(
             'b2b.company-portal.bookings.show',
-            compact('company', 'booking', 'guests', 'cancellation', 'cancellationPolicy', 'canCancelBooking')
+            compact('company', 'booking', 'payment', 'guests', 'cancellation', 'cancellationPolicy', 'canCancelBooking')
         );
     }
 

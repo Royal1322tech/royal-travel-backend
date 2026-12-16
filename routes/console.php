@@ -44,7 +44,8 @@ Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verif
             return 1;
         }
 
-        $reset = \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries')
+        $reset = \App\Services\Bookings\Deferred\DeferredPayments::excludeUnpaid(
+            \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries'), 'rt_b2b_invoice_mail_deliveries.booking_id')
             ->where('booking_id', $reviewed)
             ->where('state', 'review')
             ->whereExists(fn ($q) => $q->selectRaw('1')->from('rt_bookings as b')
@@ -63,7 +64,8 @@ Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verif
             ->where('booking_id', $reviewed)->value('state') === 'sent' ? 0 : 1;
     }
 
-    $bookingIds = \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries as d')
+    $bookingIds = \App\Services\Bookings\Deferred\DeferredPayments::excludeUnpaid(
+        \Illuminate\Support\Facades\DB::table('rt_b2b_invoice_mail_deliveries as d'), 'd.booking_id')
         ->join('rt_bookings as b', 'b.id', '=', 'd.booking_id')
         ->where('d.state', 'pending')
         ->where('b.status', 'confirmed')
@@ -78,6 +80,28 @@ Artisan::command('bookings:deliver-pending-invoices {--retry-reviewed=} {--verif
 })->purpose('Retry confirmed booking invoices that have not reached the mail transport');
 
 Schedule::command('bookings:deliver-pending-invoices')->everyMinute()->withoutOverlapping(15);
+
+Artisan::command('bookings:process-deferred-payments {--limit=50} {--retry=} {--verified-not-delivered}', function () {
+    if (($id = $this->option('retry')) !== null) {
+        if (!\Illuminate\Support\Str::isUuid($id) || !$this->option('verified-not-delivered')) {
+            $this->error('Provide an outbox event UUID and verify non-delivery with the mail provider before retrying.');
+
+            return 1;
+        }
+
+        return app(\App\Services\Bookings\Deferred\DeferredPaymentOutbox::class)->retryReviewed($id) ? 0 : 1;
+    }
+    $result = app(\App\Services\Bookings\Deferred\DeferredPaymentExpiry::class)->run(max(1, min(200, (int) $this->option('limit'))));
+    $this->info("Expired: {$result['expired']}; Advanced: {$result['released']}; Deferred: {$result['failed']}");
+    if (\App\Services\Bookings\Deferred\DeferredPaymentOutbox::operationsMailbox() === null) {
+        $this->warn('Operations mailbox (ROYAL_BOOKING_EMAIL) is not configured: alerts are kept but not sent.');
+    }
+
+    return 0;
+})->purpose('Close unpaid pay later bookings at their deadline, continue their cancellation and send their notices');
+
+// Runs regardless of the pay later gates: existing unpaid obligations must always be settled.
+Schedule::command('bookings:process-deferred-payments')->everyMinute()->withoutOverlapping(15);
 
 Schedule::command('auth:clear-resets b2b_recovery')->daily()->withoutOverlapping();
 

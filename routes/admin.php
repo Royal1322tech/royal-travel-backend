@@ -459,6 +459,13 @@ Route::prefix('admin/account-review')->name('admin.account-review.')->middleware
     Route::get('/bookings/{id}', [\App\Http\Controllers\Admin\AccountReviewController::class,'show'])->whereUuid('id')->name('show');
 });
 
+// Pay later obligations: exposure, deadlines, cancellation evidence and delivery state.
+Route::prefix('admin/deferred-payments')->name('admin.deferred-payments.')->middleware(['auth','admin.permission:account_review.view'])->group(function(){
+    Route::get('/', [\App\Http\Controllers\Admin\DeferredPaymentController::class,'index'])->name('index');
+    Route::post('/{booking}/resume', [\App\Http\Controllers\Admin\DeferredPaymentController::class,'resume'])->whereUuid('booking')
+        ->middleware(['admin.permission:bookings.manage','throttle:10,1,admin-deferred-payment:'])->name('resume');
+});
+
 // Group Quotation Requests
 Route::prefix('admin/group-quotations')
     ->name('admin.group-quotations.')

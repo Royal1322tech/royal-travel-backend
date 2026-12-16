@@ -392,7 +392,8 @@ final class B2BBookingConfirmationApiTest extends TestCase
 
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/status")->assertOk()
-            ->assertExactJson(['booking_id' => $bookingId, 'status' => 'draft', 'confirmation_state' => 'processing', 'confirmed_at' => null]);
+            ->assertJsonPath('payment.mode', 'pay_now')->assertJsonPath('payment.status', 'held')->assertJsonPath('payment.can_pay', false)
+            ->assertJson(['booking_id' => $bookingId, 'status' => 'draft', 'confirmation_state' => 'processing', 'confirmed_at' => null]);
 
         // Scheduled reconciliation checks status without replaying supplier finish.
         $this->assertCount(0, $this->customerMessages());
@@ -635,7 +636,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame([$aliceBooking], array_column($mine->json('data'), 'booking_id'));
         $this->assertSame(['booking_id', 'booking_no', 'order_no', 'service_type', 'status', 'currency', 'customer_total',
             'check_in', 'check_out', 'rooms_count', 'customer', 'created_at', 'updated_at', 'confirmation_state',
-            'confirmed_at', 'can_resume_draft'], array_keys($mine->json('data.0')));
+            'confirmed_at', 'can_resume_draft', 'payment'], array_keys($mine->json('data.0')));
         $this->assertTrue($mine->json('data.0.can_resume_draft'));
         $this->assertNoInternalData($mine->getContent());
 

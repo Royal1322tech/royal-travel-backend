@@ -17,7 +17,7 @@ final class B2BConfirmationInvoice
 
     public function record(Booking $booking): void
     {
-        if ($booking->status !== 'confirmed' || DB::table('rt_b2b_invoice_mail_deliveries')
+        if ($booking->status !== 'confirmed' || Deferred\DeferredPayments::unpaid($booking->id) || DB::table('rt_b2b_invoice_mail_deliveries')
             ->where('booking_id', $booking->id)->exists()) {
             return;
         }
@@ -72,7 +72,7 @@ final class B2BConfirmationInvoice
     {
         $transportStarted = false;
         try {
-            $claimed = DB::table('rt_b2b_invoice_mail_deliveries')
+            $claimed = Deferred\DeferredPayments::excludeUnpaid(DB::table('rt_b2b_invoice_mail_deliveries'), 'rt_b2b_invoice_mail_deliveries.booking_id')
                 ->where('booking_id', $bookingId)
                 ->where('state', 'pending')
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('rt_bookings as b')

@@ -2,6 +2,9 @@
 
 namespace App\Services\Bookings;
 
+use App\Services\Bookings\Deferred\DeferredPaymentExpiry;
+use App\Services\Bookings\Deferred\DeferredPaymentOutbox;
+use App\Services\Bookings\Deferred\DeferredPayments;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -9,6 +12,9 @@ use Throwable;
 
 final class BookingCancellationService
 {
+    /** An unpaid cancellation is sent only with this much verified free time left at the supplier. */
+    private const DISPATCH_SAFETY_SECONDS = 300;
+
     public function __construct(
         private RateHawkCancellation $supplier,
         private B2BBookingRefundService $wallet,
@@ -79,8 +85,9 @@ final class BookingCancellationService
         $policy = RoyalCancellationPolicy::evaluate($record, $this->supplierCost($booking), $currency);
         $penalty = $policy['penalty'];
         unset($policy['penalty']);
-        $paid = $this->wallet->paid($booking);
         $free = $policy['type'] === 'free_cancellation';
+        // An unpaid pay later booking has nothing to refund; null keeps meaning "capture not verified".
+        $paid = DeferredPayments::unpaid($booking->id) ? 0 : $this->wallet->paid($booking);
         $quote = $policy + [
             'booking_status' => $booking->status,
             'currency' => $currency,
@@ -116,6 +123,8 @@ final class BookingCancellationService
         return [
             'id' => $request->id,
             'status' => $request->status,
+            'origin' => $request->source === 'payment_deadline' ? 'payment_deadline' : 'request',
+            'under_verification' => in_array($request->status, ['pending_supplier', 'manual_review'], true),
             'type' => $snapshot['type'] ?? null,
             'currency' => trim($request->currency ?? ''),
             'created_at' => $request->created_at,
@@ -160,6 +169,12 @@ final class BookingCancellationService
             return $latest;
         }
 
+        $due = DB::table('rt_booking_deferred_payments')->where('booking_id', $id)->where('state', 'unpaid')
+            ->whereRaw('deadline_at <= clock_timestamp()')->exists();
+        if ($due && app(DeferredPaymentExpiry::class)->expire($id)) {
+            return $this->latest($id) ?? abort(409, 'The payment deadline passed. Cancellation is under verification.');
+        }
+
         $key = $this->supplier->partner($id);
         $policy = $this->freshPolicy($key);
         $result = DB::transaction(function () use ($id, $actor, $source, $data, $policy): array {
@@ -179,6 +194,7 @@ final class BookingCancellationService
             abort_if(in_array($source, ['website', 'portal'], true) && !$quote['can_request_cancellation'], 409, 'Payment requires manual review.');
 
             $requestId = $existing?->id ?? (string) Str::uuid();
+            $unpaid = DeferredPayments::unpaid($id);
             $send = !$quote['requires_admin_approval'];
             $values = [
                 'requested_by' => $actor, 'source' => $source, 'reason' => $data['reason'],
@@ -189,7 +205,7 @@ final class BookingCancellationService
                 'royal_policy_snapshot' => json_encode($quote, JSON_THROW_ON_ERROR),
                 'accepted_supplier_policy' => $policy['supplier_policy'],
                 'accepted_at' => now(), 'paid_cents' => $quote['paid_cents'],
-                'refund_status' => 'pending', 'sent_at' => $send ? now() : null,
+                'refund_status' => $unpaid ? 'not_applicable' : 'pending', 'sent_at' => $send ? now() : null,
             ];
             if ($existing) {
                 // Older pending action emails no longer apply once that revision is accepted.
@@ -198,6 +214,10 @@ final class BookingCancellationService
                 DB::table('rt_cancellation_requests')->where('id', $requestId)->update($values);
             } else {
                 DB::table('rt_cancellation_requests')->insert($values + ['id' => $requestId, 'booking_id' => $id, 'created_at' => now()]);
+            }
+            if ($unpaid) {
+                // Pay is closed from the moment a cancellation starts, whatever its outcome.
+                app(DeferredPayments::class)->close($id, 'void', $source === 'admin' ? 'royal_cancellation' : 'customer_cancellation', 'requested', $requestId);
             }
             $this->activity->record($requestId, 'request_submitted', $actor, $data['reason'], [
                 'accepted_terms' => $quote, 'supplier_policy' => json_decode($policy['supplier_policy'], true),
@@ -228,6 +248,8 @@ final class BookingCancellationService
             abort_unless($request->workflow_version !== null && $booking->status === 'confirmed'
                 && $request->sent_at === null && in_array($request->status, $approve ? ['pending_admin'] : ['pending_admin', 'awaiting_acceptance'], true), 409);
             if (!$approve) {
+                abort_if(DeferredPayments::unpaid($bookingId), 409,
+                    'An unpaid pay later booking cannot return to active. Approve the cancellation or resolve it with the supplier.');
                 $this->update($id, ['status' => 'rejected', 'refund_status' => null, 'completed_at' => now()]);
                 $this->activity->record($id, 'cancellation_rejected', $actor, $reason);
                 $this->activity->outcome($id, 'rejected');
@@ -310,20 +332,28 @@ final class BookingCancellationService
             app(\App\Services\Loyalty\B2BLoyaltyService::class)->settle($bookingId);
             $type = json_decode($request->royal_policy_snapshot ?? 'null', true)['type'] ?? null;
             $refundStatus = $this->refundStatusFor($type, $refund);
-            $paid = $this->wallet->automaticCapture($booking, $request, $charge, $refund);
+            $unpaid = DeferredPayments::unpaid($bookingId);
+            $paid = $unpaid ? null : $this->wallet->automaticCapture($booking, $request, $charge, $refund);
             $automatic = $paid !== null;
             $this->update($id, [
                 'status' => 'cancelled', 'supplier_confirmed_at' => now(), 'completed_at' => now(),
                 'supplier_charge_cents' => $charge, 'supplier_refund_cents' => $refund,
                 'supplier_currency' => $charge !== null || $refund !== null ? $currency : null,
                 'supplier_result' => json_encode(array_intersect_key($data, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])), JSON_THROW_ON_ERROR),
-                'refund_status' => $automatic ? 'full_approved' : $refundStatus,
+                'refund_status' => $unpaid ? 'not_applicable' : ($automatic ? 'full_approved' : $refundStatus),
             ] + ($automatic ? ['approved_refund_cents' => $paid, 'refund_approved_at' => now(), 'refund_approved_by' => null] : []));
             $this->activity->record($id, 'cancelled', $actor, details: [
                 'supplier_response' => array_intersect_key($data, array_flip(['amount_payable', 'amount_refunded', 'amount_sell', 'status'])),
             ]);
             \App\Services\Notifications\BusinessNotificationService::booking($booking, 'cancelled');
-            if ($automatic) {
+            if ($unpaid) {
+                // Nothing was captured: no refund, no finance review. Any supplier charge is Royal's own exposure.
+                app(DeferredPayments::class)->progress($bookingId, ['release_state' => 'completed', 'next_attempt_at' => null]);
+                $this->activity->outcome($id, $request->source === 'payment_deadline' ? 'cancelled_payment_deadline' : 'cancelled_unpaid');
+                if ($charge !== 0) {
+                    app(DeferredPaymentOutbox::class)->alert($bookingId, 'supplier_charge');
+                }
+            } elseif ($automatic) {
                 $this->activity->record($id, 'full_refund_auto_approved', details: ['approved_cents' => $paid, 'rule' => 'free_cancellation']);
             } elseif ($refundStatus === 'not_required') {
                 $this->activity->record($id, 'non_refundable');
@@ -471,8 +501,8 @@ final class BookingCancellationService
     public function recheckCancellation(string $bookingId, string $id, int $actor): void
     {
         $request = DB::table('rt_cancellation_requests')->where('id', $id)->where('booking_id', $bookingId)->firstOrFail();
-        abort_unless($request->workflow_version !== null && $request->sent_at !== null
-            && in_array($request->status, ['pending_supplier', 'manual_review'], true), 409);
+        abort_unless($request->workflow_version !== null && in_array($request->status, ['pending_supplier', 'manual_review'], true)
+            && ($request->sent_at !== null || ($request->status === 'manual_review' && DeferredPayments::unpaid($bookingId))), 409);
 
         try {
             $this->reconcile($request, $actor);
@@ -489,7 +519,10 @@ final class BookingCancellationService
 
             return;
         }
-        if (!in_array($request->status, ['pending_supplier', 'manual_review'], true) || $request->sent_at === null) {
+        // An unpaid cancellation may be verified without having been sent (e.g. cancelled in the supplier portal).
+        $unpaid = DeferredPayments::unpaid($request->booking_id);
+        if (!in_array($request->status, ['pending_supplier', 'manual_review'], true)
+            || ($request->sent_at === null && !($unpaid && $request->status === 'manual_review'))) {
             return;
         }
 
@@ -517,6 +550,12 @@ final class BookingCancellationService
             return;
         }
 
+        if ($unpaid) {
+            $this->keepUnderVerification($request->id, 'supplier_refused', ['supplier_status' => $status], $actor);
+
+            return;
+        }
+
         DB::transaction(function () use ($request, $actor, $status): void {
             $locked = $this->locked($request->id);
             if (!$locked->supplier_confirmed_at && in_array($locked->status, ['pending_supplier', 'manual_review'], true)) {
@@ -539,10 +578,131 @@ final class BookingCancellationService
             if ($request->status === 'pending_supplier' && \Illuminate\Support\Carbon::parse($request->sent_at)->lte(now()->subMinutes(15))) {
                 $this->update($id, ['status' => 'manual_review']);
                 $this->activity->record($id, 'supplier_confirmation_review', $actor, details: ['reason' => $reason]);
-                $this->activity->adminAction($id, 'supplier_review');
+                DeferredPayments::unpaid($request->booking_id)
+                    ? app(DeferredPaymentOutbox::class)->alert($request->booking_id, 'supplier_unconfirmed')
+                    : $this->activity->adminAction($id, 'supplier_review');
             } elseif ($actor !== null) {
                 $this->activity->record($id, 'supplier_confirmation_rechecked', $actor, details: ['reason' => $reason]);
             }
+        });
+    }
+
+    /**
+     * Records the unpaid cancellation of a confirmed booking at the payment deadline. Runs inside the expiry
+     * transaction (booking and deferred payment locked) and sends nothing. Reuses an existing request.
+     */
+    public function openForExpiry(object $booking, object $deferred): string
+    {
+        $existing = DB::table('rt_cancellation_requests')->where('booking_id', $booking->id)->latest('created_at')->latest('id')->first();
+        if ($existing !== null) {
+            return $existing->id;
+        }
+        $id = (string) Str::uuid();
+        $evidence = json_decode($deferred->policy_evidence, true);
+        $terms = ['verified' => true, 'type' => 'free_cancellation', 'currency' => trim($deferred->currency), 'paid_cents' => 0,
+            'free_cancellation_until' => DeferredPayments::iso(DeferredPayments::time($deferred->deadline_at)), 'timezone' => 'UTC',
+            'estimated_cancellation_charge_cents' => 0, 'estimated_refund_cents' => 0, 'origin' => 'payment_deadline'];
+        DB::table('rt_cancellation_requests')->insert([
+            'id' => $id, 'booking_id' => $booking->id, 'status' => 'pending_supplier', 'source' => 'payment_deadline',
+            // The column requires a user; the acceptance of automatic cancellation came from the booking creator.
+            'requested_by' => $deferred->accepted_by, 'reason' => 'Payment deadline passed without payment.',
+            'currency' => trim($deferred->currency), 'workflow_version' => B2BBookingRefundService::SELLING_PRICE_WORKFLOW,
+            'royal_policy_snapshot' => json_encode($terms, JSON_THROW_ON_ERROR),
+            'accepted_supplier_policy' => json_encode($evidence['policy'] ?? null, JSON_THROW_ON_ERROR),
+            'accepted_at' => $deferred->accepted_at, 'paid_cents' => 0, 'refund_status' => 'not_applicable',
+            'sent_at' => null, 'created_at' => now(),
+        ]);
+        $this->activity->record($id, 'payment_deadline_expired', null, null, ['deadline_at' => $terms['free_cancellation_until']]);
+
+        return $id;
+    }
+
+    /** A customer request that was never sent joins the automatic unpaid path once the deadline passes. */
+    public function escalateAtDeadline(string $bookingId, string $id): void
+    {
+        DB::transaction(function () use ($bookingId, $id): void {
+            DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->firstOrFail();
+            $request = $this->locked($id, $bookingId);
+            $unsent = $request->sent_at === null && in_array($request->status, ['pending_admin', 'awaiting_acceptance'], true);
+            if ($unsent) {
+                $this->update($id, ['status' => 'pending_supplier']);
+                $this->activity->record($id, 'payment_deadline_expired');
+            }
+            app(DeferredPayments::class)->progress($bookingId, ['release_state' => $unsent ? 'dispatch_pending' : 'verifying',
+                'attempts' => 0, 'next_attempt_at' => null]);
+        });
+    }
+
+    /**
+     * Sends an unpaid cancellation once. A read-only lookup must first show the booking and its current free
+     * cancellation; the claim (sent_at) commits before the request, so a crash or timeout is only reconciled.
+     */
+    public function dispatchUnpaid(string $id): bool
+    {
+        $bookingId = DB::table('rt_cancellation_requests')->where('id', $id)->value('booking_id');
+        $key = $this->supplier->partner($bookingId);
+        $order = $this->supplier->info($key);
+        if (($order['status'] ?? null) === 'cancelled') {
+            $this->confirm($id, $order);
+
+            return true;
+        }
+        $policy = RoyalCancellationPolicy::fromSupplier($order['cancellation_info'] ?? null);
+        $claimed = DB::transaction(function () use ($id, $bookingId, $policy): ?bool {
+            $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->firstOrFail();
+            $request = $this->locked($id, $bookingId);
+            if ($request->status !== 'pending_supplier' || $request->sent_at !== null || $booking->status !== 'confirmed'
+                || !DeferredPayments::unpaid($bookingId)) {
+                return null;
+            }
+            $payments = app(DeferredPayments::class);
+            $now = $payments->now();
+            $terms = RoyalCancellationPolicy::freeCancellationEvidence($policy, trim($booking->currency), $now);
+            if ($terms === null || $now->addSeconds(self::DISPATCH_SAFETY_SECONDS)->gte($terms['supplier_deadline'])) {
+                return false;
+            }
+            $this->update($id, ['sent_at' => now()]);
+            $payments->progress($bookingId, ['release_state' => 'verifying', 'attempts' => 0, 'next_attempt_at' => now()->addMinutes(5)]);
+            $this->activity->record($id, 'pending_supplier');
+
+            return true;
+        });
+        if ($claimed === false) {
+            $this->keepUnderVerification($id, 'safety_window_missed');
+        } elseif ($claimed === true) {
+            $this->dispatch($id, $key);
+        }
+
+        return $claimed === true;
+    }
+
+    /** The supplier stayed unreachable until free cancellation ended: stop trying to send and hand over to Royal. */
+    public function blockUnsafeDispatch(string $id): void
+    {
+        $request = DB::table('rt_cancellation_requests')->where('id', $id)->firstOrFail();
+        $cutoff = DB::table('rt_booking_deferred_payments')->where('booking_id', $request->booking_id)->value('supplier_deadline_at');
+        if ($request->sent_at === null && $request->status === 'pending_supplier'
+            && app(DeferredPayments::class)->now()->addSeconds(self::DISPATCH_SAFETY_SECONDS)->gte(DeferredPayments::time($cutoff))) {
+            $this->keepUnderVerification($id, 'safety_window_missed');
+        }
+    }
+
+    /** Unpaid cancellation without a definitive outcome: Royal review, no customer "declined" notice, no payment. */
+    private function keepUnderVerification(string $id, string $reason, array $details = [], ?int $actor = null): void
+    {
+        DB::transaction(function () use ($id, $reason, $details, $actor): void {
+            $bookingId = DB::table('rt_cancellation_requests')->where('id', $id)->value('booking_id');
+            DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->firstOrFail();
+            $request = $this->locked($id, $bookingId);
+            if ($request->supplier_confirmed_at || !in_array($request->status, ['pending_supplier', 'manual_review'], true)) {
+                return;
+            }
+            if ($request->status !== 'manual_review' || $actor !== null) {
+                $this->update($id, ['status' => 'manual_review']);
+                $this->activity->record($id, 'unpaid_cancellation_review', $actor, details: ['reason' => $reason] + $details);
+            }
+            app(DeferredPayments::class)->progress($bookingId, ['release_state' => 'verifying']);
+            app(DeferredPaymentOutbox::class)->alert($bookingId, $reason);
         });
     }
 

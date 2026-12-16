@@ -28,6 +28,8 @@ final class BankTopupService {
    $rate = $fx['effective_rate'];
    if($id=$d['booking_id']??null){
     $b=DB::table('rt_bookings as b')->join('rt_orders as o','o.id','=','b.order_id')->where('b.id',$id)->where('b.company_id',$company)->where('o.company_id',$company)->where('o.created_by',$user)->where('b.channel','b2b')->where('b.service_type','hotel')->where('b.status','draft')->where('b.currency','USD')->select('b.*')->firstOrFail();
+    // An approved transfer confirms its booking immediately; pay later bookings are paid explicitly from the wallet.
+    abort_if(\App\Services\Bookings\Deferred\DeferredPayments::exists($id),409,'Pay later bookings are paid from the wallet. Top up without a booking.');
     $offer=DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id',$id)->where('environment','sandbox')->firstOrFail();
     $expiry=Carbon::parse($offer->prebook_verified_at)->addMinutes(10);abort_unless($expiry->isFuture(),410,'Prebook expired.');
     abort_unless($b->approved_total!==null && bccomp((string)$b->approved_total,'0',6)>0,422,'Invalid approved booking total.');

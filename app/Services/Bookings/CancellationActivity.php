@@ -27,6 +27,8 @@ final class CancellationActivity
         'cancelled_no_refund' => 'Booking cancelled - no refund',
         'cancelled_refund_declined' => 'Booking cancelled',
         'rejected' => 'Cancellation request declined',
+        'cancelled_unpaid' => 'Booking cancelled - no payment taken',
+        'cancelled_payment_deadline' => 'Unpaid booking cancelled',
     ];
 
     private const ADMIN_ACTIONS = [
@@ -80,7 +82,9 @@ final class CancellationActivity
     /** Reminds the Royal inbox about requests still waiting after 24 h (at most once a day per request). */
     public function remindStale(int $limit): void
     {
-        $stale = DB::table('rt_cancellation_requests')->whereNotNull('workflow_version')
+        // Unpaid pay later cases have their own reminder to the configured Operations mailbox.
+        $stale = Deferred\DeferredPayments::excludeUnpaid(DB::table('rt_cancellation_requests'), 'rt_cancellation_requests.booking_id')
+            ->whereNotNull('workflow_version')
             ->where(fn ($query) => $query->whereIn('status', ['pending_admin', 'manual_review'])
                 ->orWhereIn('refund_status', ['pending_review', 'failed']))
             ->where('created_at', '<=', now()->subDay())

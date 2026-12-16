@@ -584,6 +584,8 @@ foreach ($priceGroups as $cacheKey => $prices) {
         return response()->json([
             'status' => 'rechecked',
             'cancellation_policy' => \App\Services\Bookings\RoyalCancellationPolicy::publicRate($result['rate']),
+            'payment_options' => app(\App\Services\Bookings\Deferred\DeferredPayments::class)->options(
+                'ratehawk', \App\Services\Bookings\RoyalCancellationPolicy::extract($result['rate']), 'USD'),
             'review_token' => $reviewToken,
             'expires_in_seconds' => 600,
             'price_changed' => $priceChanged,

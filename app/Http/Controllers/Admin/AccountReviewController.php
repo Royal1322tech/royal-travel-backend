@@ -20,7 +20,7 @@ final class AccountReviewController extends Controller
     }
     public function index(Request $request)
     {
-        $f=$request->validate(['search'=>'nullable|string|max:150','status'=>'nullable|string|max:32','channel'=>'nullable|in:b2b,b2c','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d|after_or_equal:from','cancellation_status'=>'nullable|in:none,approved,completed,pending_admin_approval,requested,pending_admin,awaiting_acceptance,pending_supplier,cancelled,rejected,failed,manual_review','refund_status'=>'nullable|in:approved,not_applicable,pending,pending_review,full_approved,partial_approved,processing,completed,not_required,rejected,failed,manual_review']);
+        $f=$request->validate(['search'=>'nullable|string|max:150','status'=>'nullable|string|max:32','channel'=>'nullable|in:b2b,b2c','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d|after_or_equal:from','cancellation_status'=>'nullable|in:none,approved,completed,pending_admin_approval,release_pending,requested,pending_admin,awaiting_acceptance,pending_supplier,cancelled,rejected,failed,manual_review','refund_status'=>'nullable|in:approved,not_applicable,pending,pending_review,full_approved,partial_approved,processing,completed,not_required,rejected,failed,manual_review']);
         $finance=app(PermissionService::class)->adminCan($request->user(),'account_review.finance');
         $q=$this->query($finance);
         if (($f['cancellation_status']??null)==='none') $q->whereRaw('coalesce(cr.status,od.cancellation) is null');

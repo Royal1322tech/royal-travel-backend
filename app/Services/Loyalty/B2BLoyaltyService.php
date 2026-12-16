@@ -27,6 +27,7 @@ final class B2BLoyaltyService
             if (DB::table('rt_loyalty_booking_awards')->where('booking_id', $bookingId)->exists()) return 'already_processed';
             if (!in_array($booking->status, ['confirmed', 'completed'], true) || !$booking->confirmed_at || !$booking->approved_total || (float) $booking->approved_total <= 0) return 'not_confirmed';
             if ($booking->currency !== 'USD') return 'not_eligible';
+            if (\App\Services\Bookings\Deferred\DeferredPayments::unpaid($bookingId)) return 'not_paid';
             $rule = DB::table('rt_loyalty_rules')->where('currency', $booking->currency)
                 ->where('enabled', true)->where('effective_from', '<=', $booking->confirmed_at)
                 ->whereNull('company_id')->first();

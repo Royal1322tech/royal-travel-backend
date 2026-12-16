@@ -320,6 +320,9 @@
                                 {{ ucfirst(str_replace('_', ' ', $booking->status)) }}
 
                             </span>
+                            @if(($payments[$booking->id]['mode'] ?? null) === 'pay_later' && $payments[$booking->id]['status'] !== 'paid')
+                                <br><small>{{ $payments[$booking->id]['cancellation_state'] === 'under_verification' ? 'Cancellation under verification' : ($payments[$booking->id]['status'] === 'unpaid' ? 'Payment due' : 'Not paid') }}</small>
+                            @endif
 
                         </td>
 

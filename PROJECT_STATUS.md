@@ -1,5 +1,17 @@
 # Project status
 
+## Pay now / Pay later (backend + Admin) — 2026-12-16 (PR, NOT MERGED)
+
+- Worktree `/home/deploy/royal-deferred-payment`, branch `feat/deferred-booking-payment`, baseline main `4c0d2b0`. No merge, deployment, live migration or configuration change, supplier call or external email. PR57 remains shelved. React/Flutter not touched.
+- Optional `payment_mode` on RateHawk drafts and Offline bookings; omitted keeps the immediate flow. Pay later freezes price, currency and Royal deadline in `rt_booking_deferred_payments` (database trigger protects them), never holds wallet funds, and is paid through `POST /api/v1/b2b/bookings/{booking}/pay`. Payment writes the existing captured reservation and `wallet_booking_capture` ledger entry, so paid refunds use the existing rules.
+- Deadline processing: `bookings:process-deferred-payments` every minute. RateHawk cancellations are recorded first, checked read-only, sent at most once and otherwise reconciled. Offline opens a hotel-release action; stock returns only after verified release and the existing explicit restock. Unpaid cancellation creates no refund or points. Invoice, voucher, document mail and loyalty require verified payment.
+- Source gates `DEFERRED_PAYMENT_RATEHAWK_ENABLED` / `DEFERRED_PAYMENT_OFFLINE_ENABLED` default to false and only control new bookings. Settlement and guards for existing ones always run.
+- Tests on isolated PostgreSQL with mocked supplier and captured mail: new suites **37 tests / 499 assertions**; real concurrent races **4 / 116** (pay/pay, pay/cancel in both orders, expiry/pay, expiry/expiry, dispatch, mail); existing cancellation race **1 / 49** and Offline races **3 / 90** still pass. Full suite on a fresh database **598 tests: 6 errors, 1 failure, 11 skipped**. A clean checkout of main `4c0d2b0` on its own fresh database gives **557 tests: 6 errors, 1 failure, 7 skipped**, with the same 7 failing tests and messages (6 need the GD extension, 1 is an undefined `$missingDocuments` in `AdminCompanyController`). An eighth, `B2BSupportTicketApiTest::test_admin_reply_status_transitions_and_employee_reply_rules`, orders by a whole-second timestamp: on both main and this branch it passes on a fresh database and fails after `VACUUM ANALYZE` of its table. Two existing response-contract tests were updated for the additive `payment` object.
+- BLOCKED: RateHawk gate. The booking form returns no cancellation terms, so final terms before Finish rest on the prebook only; needs RateHawk's written confirmation or Royal's acceptance.
+- BLOCKED (existing on main, not changed here): migrations `2026_12_13_220206` and `2026_12_13_220630` both create `rt_b2b_device_tokens`, so a fresh database cannot migrate. Tests applied all migrations except the second.
+- Operations mailbox (`ROYAL_BOOKING_EMAIL`) was set on Staging on 2026-12-16.
+- PENDING: release authorization, Sandbox check of real order terms, client integration, Staging and browser QA. [Client contract and rollout](docs/deferred-booking-payment-client-handoff.md).
+
 ## Offline Deals catalog usability + isolated E2E — 2026-12-14 (LOCAL ONLY)
 
 - Worktree `/tmp/royal-offline-catalog-e2e`, branch `fix/offline-catalog-e2e`, fetched main/observed Staging PHP+Nginx `fa0d53a18148d7b3200577d966557d9a968da0eb` (PR61). Existing worktrees untouched; PR56/earlier releases retained; PR57 still shelved. No commit/push/deploy or live data/configuration changes.
