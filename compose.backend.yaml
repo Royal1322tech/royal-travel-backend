@@ -9,9 +9,21 @@ x-app: &app
   volumes:
     - /opt/royal-travel/staging/storage:/var/www/html/storage
 
+# Storage plus the Firebase service account, only for the services that use it. The file lives on the
+# host; a missing file stops the deploy instead of Docker creating an empty directory.
+x-firebase-volumes: &firebase-volumes
+  - /opt/royal-travel/staging/storage:/var/www/html/storage
+  - type: bind
+    source: /home/deploy/royal-secrets/firebase-service-account.json
+    target: /run/secrets/firebase-service-account.json
+    read_only: true
+    bind:
+      create_host_path: false
+
 services:
   php:
     <<: *app
+    volumes: *firebase-volumes
     networks: [internal, egress]
 
   reverb:
@@ -74,11 +86,12 @@ services:
       retries: 3
       start_period: 10s
 
-  # Runs ResumeHotelAfterTopup, which calls RateHawk: needs egress. Keep
+  # Runs ResumeHotelAfterTopup (RateHawk) and SendB2BPushNotification (Firebase): needs egress. Keep
   # --timeout < REDIS_QUEUE_RETRY_AFTER and --timeout < stop_grace_period, so a
   # running confirmation is neither redelivered nor killed by a deploy.
   default-worker:
     <<: *app
+    volumes: *firebase-volumes
     user: www-data
     command: ["php", "artisan", "queue:work", "redis", "--queue=default", "--sleep=1", "--tries=1", "--timeout=120", "--memory=128"]
     stop_signal: SIGTERM
