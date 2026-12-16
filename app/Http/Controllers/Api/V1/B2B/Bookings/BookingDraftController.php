@@ -22,6 +22,7 @@ final class BookingDraftController extends Controller
 
         $data = $request->validate([
             'review_token' => ['required', 'string', 'regex:/^[a-f0-9]{48}$/D'],
+            'payment_mode' => ['sometimes', 'string', 'in:pay_now,pay_later'],
             'customer_id' => ['required_without:customer', 'nullable', 'uuid', 'prohibits:customer'],
             'customer' => ['required_without:customer_id', 'nullable', 'array', 'prohibits:customer_id'],
             'customer.first_name' => ['required_with:customer', 'string', 'max:100'],

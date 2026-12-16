@@ -18,5 +18,6 @@ Route::prefix('admin/offline-bookings')->name('admin.offline-bookings.')
         Route::get('/{booking}', [$c, 'show'])->whereUuid('booking')->name('show');
         Route::post('/{booking}/decide', [$c, 'decide'])->whereUuid('booking')->middleware(['admin.permission:offline_bookings.manage', 'throttle:20,1'])->name('decide');
         Route::post('/{booking}/cancellation', [$c, 'cancellation'])->whereUuid('booking')->middleware(['admin.permission:offline_refunds.manage', 'throttle:20,1'])->name('cancellation');
+        Route::post('/{booking}/release', [$c, 'release'])->whereUuid('booking')->middleware(['admin.permission:offline_bookings.manage', 'throttle:20,1'])->name('release');
         Route::post('/{booking}/restock', [$c, 'restock'])->whereUuid('booking')->middleware(['admin.permission:offline_inventory.restock', 'throttle:20,1'])->name('restock');
     });

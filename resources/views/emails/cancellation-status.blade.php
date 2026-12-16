@@ -8,6 +8,8 @@
             'cancelled_refunded' => 'Your booking has been cancelled.',
             'cancelled_no_refund' => 'Your booking has been cancelled. Under the accepted non-refundable terms, no refund applies.',
             'cancelled_refund_declined' => 'Your booking has been cancelled.',
+            'cancelled_unpaid' => 'Your booking has been cancelled. No payment was taken, so no refund applies.',
+            'cancelled_payment_deadline' => 'Your booking was cancelled because it was not paid by the payment deadline. No payment was taken, so no refund applies.',
             'rejected' => 'Your cancellation request was declined. The booking remains confirmed.',
         ][$fields['outcome'] ?? ''] ?? null;
     @endphp

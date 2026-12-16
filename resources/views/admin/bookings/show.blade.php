@@ -3,6 +3,7 @@
 @section('content')
 @include('shared.offline-booking')
 @include('shared.booking-special-requests')
+@include('admin.shared.deferred-payment', ['bookingId' => $booking->id])
 
 @php
     $state = $attempt->state ?? null;

@@ -2,6 +2,7 @@
 
 namespace App\Services\Finance;
 
+use App\Exceptions\DeferredPaymentException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +22,9 @@ final class B2BWalletReservationService
         return DB::transaction(function () use ($bookingId): array {
             $booking = $this->booking($bookingId);
             $companyId = $this->validateBooking($booking);
+            if (DB::table('rt_booking_deferred_payments')->where('booking_id', $bookingId)->exists()) {
+                throw new LogicException('Pay later bookings never hold wallet funds.');
+            }
             $this->lockCompany($companyId);
             $account = $this->walletAccount($companyId);
             $amountCents = $this->dollarsToCents((string) $booking->approved_total);
@@ -67,6 +71,63 @@ final class B2BWalletReservationService
             ]);
             return $this->result('held', $bookingId, $amountCents, false);
         }, 3);
+    }
+
+    /**
+     * One-step debit for a confirmed pay later booking: no hold exists before this call. Writes the same
+     * captured reservation and ledger reference as capture(), so refunds verify the payment unchanged.
+     * The caller holds the booking lock; $afterLocks runs once every lock is held and may refuse payment.
+     */
+    public function payConfirmed(string $bookingId, int $amountCents, int $actorId, callable $afterLocks): void
+    {
+        DB::transaction(function () use ($bookingId, $amountCents, $actorId, $afterLocks): void {
+            $booking = $this->booking($bookingId);
+            $companyId = $this->validateBooking($booking);
+            $this->lockCompany($companyId);
+            $account = $this->walletAccount($companyId);
+            if ($this->reservation($bookingId) !== null) {
+                throw new LogicException('A wallet reservation already exists for this pay later booking.');
+            }
+            $afterLocks();
+            if ($booking->status !== 'confirmed' || $booking->confirmed_at === null
+                || $this->dollarsToCents((string) $booking->approved_total) !== $amountCents) {
+                throw new LogicException('Pay later amount does not match the confirmed booking.');
+            }
+            $wallet = (int) $account->wallet_cents;
+            $reserved = (int) $account->wallet_reserved_cents;
+            if ($wallet < 0 || $reserved < 0 || $reserved > $wallet || $amountCents > $wallet - $reserved) {
+                throw DeferredPaymentException::insufficientBalance();
+            }
+            DB::table('rt_financial_reservations')->insert([
+                'id' => (string) Str::uuid(), 'booking_id' => $bookingId,
+                'balance_account_id' => $this->balanceAccountId($companyId), 'credit_account_id' => null,
+                'amount' => $this->centsToDollars($amountCents), 'currency' => 'USD', 'state' => 'captured',
+                'expires_at' => null, 'created_at' => now(), 'released_at' => null,
+            ]);
+            DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)
+                ->update(['wallet_cents' => $wallet - $amountCents, 'updated_at' => now()]);
+            $this->recordCapture($companyId, $bookingId, $amountCents, $wallet - $amountCents, $account, $actorId);
+        }, 3);
+    }
+
+    private function recordCapture(string $companyId, string $bookingId, int $amountCents, int $walletAfter, object $account, int $actorId): void
+    {
+        $reference = 'booking:' . $bookingId . ':wallet:capture';
+        DB::table('rt_b2b_finance_entries')->insert([
+            'id' => (string) Str::uuid(),
+            'company_id' => $companyId,
+            'type' => 'wallet_booking_capture',
+            'amount_cents' => $amountCents,
+            'wallet_after_cents' => $walletAfter,
+            'limit_after_cents' => (int) $account->credit_limit_cents,
+            'used_after_cents' => (int) $account->credit_used_cents,
+            'frozen_after' => (bool) $account->credit_frozen,
+            'reference' => $reference,
+            'reason' => 'Wallet payment for confirmed hotel booking ' . $bookingId,
+            'actor_id' => $actorId,
+            'created_at' => now(),
+        ]);
+        \App\Services\Notifications\BusinessNotificationService::finance($companyId, 'wallet_booking_capture', $amountCents, $reference, $bookingId);
     }
 
     public function capture(string $bookingId): array
@@ -119,21 +180,8 @@ final class B2BWalletReservationService
             DB::table('rt_financial_reservations')->where('id', $reservation->id)->update([
                 'state' => 'captured',
             ]);
-            DB::table('rt_b2b_finance_entries')->insert([
-                'id' => (string) Str::uuid(),
-                'company_id' => $companyId,
-                'type' => 'wallet_booking_capture',
-                'amount_cents' => $amountCents,
-                'wallet_after_cents' => $newWallet,
-                'limit_after_cents' => (int) $account->credit_limit_cents,
-                'used_after_cents' => (int) $account->credit_used_cents,
-                'frozen_after' => (bool) $account->credit_frozen,
-                'reference' => $reference,
-                'reason' => 'Wallet payment for confirmed hotel booking ' . $bookingId,
-                'actor_id' => (int) DB::table('rt_orders')->where('id', $booking->order_id)->value('created_by'),
-                'created_at' => now(),
-            ]);
-            \App\Services\Notifications\BusinessNotificationService::finance($companyId, 'wallet_booking_capture', $amountCents, $reference, $bookingId);
+            $this->recordCapture($companyId, $bookingId, $amountCents, $newWallet, $account,
+                (int) DB::table('rt_orders')->where('id', $booking->order_id)->value('created_by'));
             return $this->result('captured', $bookingId, $amountCents, false);
         }, 3);
     }

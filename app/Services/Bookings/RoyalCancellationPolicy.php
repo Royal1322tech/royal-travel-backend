@@ -106,11 +106,7 @@ final class RoyalCancellationPolicy
                     continue;
                 }
                 if ((!$start || $now->gte($start)) && (!$end || $now->lt($end))) {
-                    $money = $tier['penalty'] ?? null;
-                    if ($money === null && isset($tier['amount_charge'])) {
-                        $money = ['amount' => $tier['amount_charge'], 'currency_code' => $record['rate_currency'] ?? null];
-                    }
-                    $matching[] = self::money($money, $currency);
+                    $matching[] = self::tierPenalty($tier, $record['rate_currency'] ?? null, $currency);
                 }
             }
             $penalty = count($matching) === 1 ? $matching[0] : null;
@@ -145,6 +141,80 @@ final class RoyalCancellationPolicy
                 default => 'Cancellation policy unavailable. Please contact Royal support.',
             },
             'penalty' => $penalty,
+        ];
+    }
+
+    /** Penalty of one tier in minor units: order info uses "penalty", rates use "amount_charge" in the rate currency. */
+    private static function tierPenalty(array $tier, ?string $rateCurrency, string $currency): ?int
+    {
+        $money = $tier['penalty'] ?? null;
+        if ($money === null && isset($tier['amount_charge'])) {
+            $money = ['amount' => $tier['amount_charge'], 'currency_code' => $rateCurrency];
+        }
+
+        return self::money($money, $currency);
+    }
+
+    /**
+     * Strict evidence for pay later: cancellation is verifiably free from now until the source cutoff.
+     * Any tier that is malformed, unpriced or charged before the cutoff fails. With $requireSchedule the
+     * zero-penalty tiers must also cover the whole period (supplier rates always publish them); a Royal
+     * contract cutoff is itself an explicit free-cancellation statement and may stand without tiers.
+     *
+     * @return array{supplier_deadline: CarbonImmutable, royal_deadline: CarbonImmutable, fingerprint: string}|null
+     */
+    public static function freeCancellationEvidence(array|object|null $record, string $currency, CarbonImmutable $now, bool $requireSchedule = true): ?array
+    {
+        $record = (array) $record;
+        if (!filter_var($record['verified'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            || empty($record['supplier_deadline']) || empty($record['royal_deadline'])) {
+            return null;
+        }
+        $cutoff = CarbonImmutable::parse($record['supplier_deadline'])->utc();
+        $tiers = json_decode($record['supplier_policy'] ?? 'null', true)['policies'] ?? [];
+        if (!is_array($tiers) || ($tiers === [] && $requireSchedule)) {
+            return null;
+        }
+        $schedule = [];
+        $free = [];
+        foreach ($tiers as $tier) {
+            if (!is_array($tier) || !array_key_exists('start_at', $tier) || !array_key_exists('end_at', $tier)) {
+                return null;
+            }
+            $start = self::timestamp($tier['start_at']);
+            $end = self::timestamp($tier['end_at']);
+            $penalty = self::tierPenalty($tier, $record['rate_currency'] ?? null, $currency);
+            if (($tier['start_at'] !== null && !$start) || ($tier['end_at'] !== null && !$end)) {
+                return null;
+            }
+            $schedule[] = [$start?->format('Y-m-d\TH:i:s.u'), $end?->format('Y-m-d\TH:i:s.u'), $penalty];
+            if (($start && $start->gte($cutoff)) || ($end && $end->lte($now))) {
+                continue;
+            }
+            if ($penalty !== 0) {
+                return null;
+            }
+            $free[] = [$start, $end];
+        }
+        if ($requireSchedule) {
+            usort($free, fn ($a, $b) => ($a[0]?->getTimestampMs() ?? PHP_INT_MIN) <=> ($b[0]?->getTimestampMs() ?? PHP_INT_MIN));
+            $covered = $now;
+            foreach ($free as [$start, $end]) {
+                if ($start && $start->gt($covered)) {
+                    return null;
+                }
+                $covered = $end === null ? $cutoff : ($end->gt($covered) ? $end : $covered);
+            }
+            if ($covered->lt($cutoff)) {
+                return null;
+            }
+        }
+        sort($schedule);
+
+        return [
+            'supplier_deadline' => $cutoff,
+            'royal_deadline' => CarbonImmutable::parse($record['royal_deadline'])->utc(),
+            'fingerprint' => hash('sha256', json_encode([$currency, $cutoff->format('Y-m-d\TH:i:s.u'), $schedule], JSON_THROW_ON_ERROR)),
         ];
     }
 

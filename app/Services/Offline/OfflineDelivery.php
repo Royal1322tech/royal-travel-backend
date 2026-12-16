@@ -4,6 +4,7 @@ namespace App\Services\Offline;
 
 use App\Modules\Bookings\Models\Booking;
 use App\Services\Bookings\B2BConfirmationInvoice;
+use App\Services\Bookings\Deferred\DeferredPayments;
 use App\Services\Notifications\B2BNotificationService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
@@ -38,7 +39,8 @@ final class OfflineDelivery
         try {
             $booking = Booking::findOrFail($event->booking_id);
             $state = app(OfflineBooking::class)->status($booking->id);
-            if ($event->action === 'internal_note' || $event->action === 'restocked') {
+            // Hotel release alerts go to Operations through the pay later outbox.
+            if (in_array($event->action, ['internal_note', 'restocked', 'hotel_release_unresolved'], true)) {
                 $this->done($id);
 
                 return;
@@ -47,7 +49,7 @@ final class OfflineDelivery
             app(B2BNotificationService::class)->sendToUser($booking->company_id, (int) $creator, 'offline.'.$event->action,
                 'Booking update', 'تحديث الحجز', 'Open your booking for its current status.', 'افتح الحجز لمعرفة حالته.',
                 ['booking_id' => $booking->id, 'booking_no' => $booking->booking_no], null, 'offline:'.$id);
-            if ($event->action === 'confirm') {
+            if ($event->action === 'confirm' && ! DeferredPayments::exists($booking->id)) {
                 DB::transaction(function () use ($booking) {
                     DB::table('rt_bookings')->where('id', $booking->id)->lockForUpdate()->first();
                     app(B2BConfirmationInvoice::class)->record($booking);
@@ -57,7 +59,7 @@ final class OfflineDelivery
             $internal = ($event->action === 'submitted' && $state['status'] === 'pending')
                 || ($event->action === 'cancellation_requested' && $state['cancellation_status'] === 'pending_admin_approval')
                 || ($event->action === 'refund_failed' && $state['refund_status'] === 'failed');
-            $customer = in_array($event->action, ['cancelled_pending', 'cancellation_rejected', 'refund_completed'], true)
+            $customer = in_array($event->action, ['cancelled_pending', 'cancellation_rejected', 'refund_completed', 'payment_expired', 'hotel_released'], true)
                 || ($event->action === 'cancellation_approved' && $state['refund_status'] === 'completed');
             if ($internal || $customer) {
                 if ($internal) {
@@ -77,9 +79,14 @@ final class OfflineDelivery
                     $recipient = Crypt::decryptString($contact->email_encrypted);
                     $s = json_decode(DB::table('rt_offline_bookings')->where('booking_id', $booking->id)->value('snapshot'), true);
                     $label = 'Booking cancellation update';
+                    $closed = DB::table('rt_booking_deferred_payments')->where('booking_id', $booking->id)->where('state', '<>', 'paid')->value('closed_reason');
                     $fields = ['reference' => $booking->booking_no, 'hotel' => $s['hotel_name'], 'check_in' => $s['checkin'], 'check_out' => $s['checkout'],
                         'free_until' => $s['royal_deadline'], 'status' => $state['cancellation_status'], 'customer_total' => bcdiv((string) $s['total_cents'], '100', 2),
                         'currency' => 'USD', 'outcome' => $event->action === 'cancellation_rejected' ? 'rejected' : 'cancelled_refunded'];
+                    if ($closed !== null) {
+                        $fields = array_replace($fields, ['customer_total' => null,
+                            'outcome' => $closed === 'payment_deadline' ? 'cancelled_payment_deadline' : 'cancelled_unpaid']);
+                    }
                     $body = view('emails.cancellation-status', compact('fields', 'label'))->render();
                     Mail::html($body, function ($m) use ($recipient, $booking, &$transport) {
                         $m->to($recipient)->subject('Royal Vacation | Cancellation outcome | '.$booking->booking_no);

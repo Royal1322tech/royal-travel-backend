@@ -111,6 +111,7 @@ final class B2BBookingDraftService
         }
         $scope = 'b2b.hotel.booking.draft.' . strtolower($companyId) . '.' . $userId;
         $keyHash = hash('sha256', $idempotencyKey);
+        $payLater = ($data['payment_mode'] ?? 'pay_now') === 'pay_later';
         $requestHash = hash('sha256', json_encode([
             'review_token' => $reviewToken,
             'contact_email' => $data['contact_email'], 'contact_phone' => $data['contact_phone'],
@@ -118,9 +119,11 @@ final class B2BBookingDraftService
             'customer_id' => $data['customer_id'] ?? null,
             'customer' => $data['customer'] ?? null,
             ...($data['special_requests'] === '' ? [] : ['special_requests' => $data['special_requests']]),
+            // Omitted and explicit pay_now keep the legacy request hash.
+            ...($payLater ? ['payment_mode' => 'pay_later'] : []),
         ], JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($userId, $companyId, $data, $scope, $keyHash, $requestHash, $search, $price, $currency, $total, $offerRef, $rooms, $cost, $purchase, $supplierId, $review, $verifiedAt) {
+        return DB::transaction(function () use ($userId, $companyId, $data, $scope, $keyHash, $requestHash, $search, $price, $currency, $total, $offerRef, $rooms, $cost, $purchase, $supplierId, $review, $verifiedAt, $payLater) {
             // A unique (scope, key_hash) constraint arbitrates concurrent identical requests.
             DB::table('rt_idempotency_keys')->insertOrIgnore([
                 'id' => (string) Str::uuid(),
@@ -233,6 +236,10 @@ final class B2BBookingDraftService
                 'discount_amount' => 0, 'fee_amount' => 0, 'tax_amount' => 0,
                 'customer_total' => $total, 'created_at' => $now,
             ]);
+            if ($payLater) {
+                app(\App\Services\Bookings\Deferred\DeferredPayments::class)
+                    ->accept($bookingId, $userId, 'ratehawk', RoyalCancellationPolicy::extract($review['rate']));
+            }
             $response = [
                 'customer_id' => $customerId,
                 'order_id' => $orderId, 'order_no' => $orderNo,
@@ -240,6 +247,7 @@ final class B2BBookingDraftService
                 'status' => 'draft', 'currency' => $currency, 'customer_total' => $total,
                 'agency_purchase_price'=>$purchase, 'next_step' => 'confirm',
                 'payment_collected' => false, 'supplier_booking_created' => false,
+                'payment' => app(\App\Services\Bookings\Deferred\DeferredPayments::class)->project($bookingId, $userId),
             ];
             DB::table('rt_idempotency_keys')->where('id', $idem->id)->update([
                 'state' => 'completed', 'response_code' => 201,

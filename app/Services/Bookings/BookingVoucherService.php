@@ -10,6 +10,7 @@ final class BookingVoucherService
 {
     public function read(object $booking): array
     {
+        app(Deferred\DeferredPayments::class)->assertDocumentsAllowed($booking);
         abort_unless(in_array($booking->status, ['confirmed', 'completed'], true), 404, 'Voucher unavailable.');
         $data = app(BookingInvoiceReadService::class)->read($booking);
         if (($booking->source ?? null)==='offline') {

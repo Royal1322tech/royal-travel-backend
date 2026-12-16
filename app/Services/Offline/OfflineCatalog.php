@@ -2,6 +2,7 @@
 
 namespace App\Services\Offline;
 
+use App\Services\Bookings\Deferred\DeferredPayments;
 use App\Services\Hotels\HotelSearchApplicationService;
 use App\Services\Pricing\HotelPricingService;
 use App\Services\Pricing\PricingNotConfiguredException;
@@ -96,7 +97,7 @@ final class OfflineCatalog
         }
         $policy = json_decode($offer->policy, true, flags: JSON_THROW_ON_ERROR);
         // Contract cutoff is private. Normalize once; public projection exposes only the Royal cutoff.
-        $supplierDeadline = isset($policy['contract_deadline']) ? CarbonImmutable::parse($policy['contract_deadline'], $offer->timezone)->utc() : null;
+        [$supplierDeadline, $royalDeadline] = self::deadlines($policy, $offer->timezone);
 
         return [
             'offer_id' => $offer->id, 'offer_version' => (int) $offer->version, 'property_id' => $offer->property_id,
@@ -106,8 +107,27 @@ final class OfflineCatalog
             'timezone' => $offer->timezone, 'checkin' => $data['checkin'], 'checkout' => $data['checkout'], 'dates' => $dates,
             'rooms' => $data['rooms'], 'residency' => $data['residency'], 'net_cents' => $net, 'nightly_costs' => $nightly, 'pricing' => $pricing,
             'total_cents' => (int) bcmul($pricing['selling_price'], '100', 0), 'currency' => 'USD', 'policy' => $policy,
-            'supplier_deadline' => $supplierDeadline?->toISOString(), 'royal_deadline' => $supplierDeadline?->subHours(48)->toISOString(),
+            'supplier_deadline' => $supplierDeadline?->toISOString(), 'royal_deadline' => $royalDeadline?->toISOString(),
         ];
+    }
+
+    /** @return array{0: ?CarbonImmutable, 1: ?CarbonImmutable} contract cutoff and the public Royal deadline */
+    private static function deadlines(array $policy, string $timezone): array
+    {
+        $contract = isset($policy['contract_deadline']) ? CarbonImmutable::parse($policy['contract_deadline'], $timezone)->utc() : null;
+
+        return [$contract, $contract?->subHours(48)];
+    }
+
+    /** Current contract terms of an offer in snapshot shape, also when it is no longer published. */
+    public function currentTerms(string $offerId): array
+    {
+        $offer = DB::table('rt_offline_offers as f')->join('rt_offline_rooms as r', 'r.id', '=', 'f.room_id')
+            ->join('rt_offline_properties as p', 'p.id', '=', 'r.property_id')->where('f.id', $offerId)->firstOrFail(['f.policy', 'p.timezone']);
+        $policy = json_decode($offer->policy, true, flags: JSON_THROW_ON_ERROR);
+        [$contract, $royal] = self::deadlines($policy, $offer->timezone);
+
+        return ['policy' => $policy, 'supplier_deadline' => $contract?->toISOString(), 'royal_deadline' => $royal?->toISOString()];
     }
 
     public function quote(string $company, int $user, array $data): array
@@ -118,7 +138,8 @@ final class OfflineCatalog
             'offer_id' => $data['offer_id'], 'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
             'expires_at' => now()->addMinutes(15), 'created_at' => now(), 'updated_at' => now()]);
 
-        return ['quote_token' => $id, 'expires_at' => now()->addMinutes(15)->toISOString()] + $this->publicQuote($snapshot);
+        return ['quote_token' => $id, 'expires_at' => now()->addMinutes(15)->toISOString(),
+            'payment_options' => app(DeferredPayments::class)->options('offline', OfflineBooking::policyRecord($snapshot), 'USD')] + $this->publicQuote($snapshot);
     }
 
     public function publicQuote(array $snapshot): array

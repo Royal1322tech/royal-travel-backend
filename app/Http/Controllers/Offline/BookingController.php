@@ -12,6 +12,7 @@ final class BookingController extends Controller
     public function submit(Request $r, OfflineBooking $service)
     {
         $d = $r->validate(['quote_token' => 'required|uuid', 'accepted_total_minor' => 'required|integer|min:1', 'accepted_policy_version' => 'required|integer|min:1',
+            'payment_mode' => 'sometimes|string|in:pay_now,pay_later',
             'customer_id' => 'required_without:customer|nullable|uuid|prohibits:customer', 'customer' => 'required_without:customer_id|nullable|array|prohibits:customer_id',
             'customer.first_name' => 'required_with:customer|string|max:100', 'customer.last_name' => 'required_with:customer|string|max:100',
             'customer.email' => 'nullable|email|max:254', 'customer.phone' => 'nullable|string|max:35',
@@ -51,7 +52,10 @@ final class BookingController extends Controller
     public function decide(Request $r, string $booking, OfflineBooking $service)
     {
         $d = $r->validate(['action' => 'required|in:under_confirmation,confirm,reject,note', 'hotel_reference' => 'required_if:action,confirm|nullable|string|max:120',
-            'reason' => 'required_if:action,reject,note|nullable|string|max:1000']);
+            'reason' => 'required_if:action,reject,note|nullable|string|max:1000', 'hotel_terms_verified' => 'sometimes|accepted']);
+        if (isset($d['hotel_terms_verified'])) {
+            $d['hotel_terms_verified'] = true;
+        }
         $service->decide($booking, $r->user()->id, $d);
 
         return back()->with('success', 'Decision recorded.');
@@ -64,6 +68,15 @@ final class BookingController extends Controller
         $service->cancelDecision($booking, $r->user()->id, $d);
 
         return back()->with('success', 'Cancellation/refund decision recorded.');
+    }
+
+    public function release(Request $r, string $booking, OfflineBooking $service)
+    {
+        $d = $r->validate(['action' => 'required|in:released,unresolved', 'reason' => 'required|string|max:1000',
+            'evidence' => 'required_if:action,released|nullable|string|max:2000']);
+        $service->hotelRelease($booking, $r->user()->id, $d);
+
+        return back()->with('success', $d['action'] === 'released' ? 'Hotel release recorded.' : 'Release kept open and Operations alerted.');
     }
 
     public function restock(Request $r, string $booking, OfflineBooking $service)

@@ -18,7 +18,7 @@ final class SyncB2BLoyaltyPoints extends Command
         $earned = 0; $released = 0; $voided = 0;
         if ($rules > 0) {
             // No historic backfill: earn() checks confirmed_at against rule.effective_from.
-            $ids = DB::table('rt_bookings as b')->where('b.channel', 'b2b')->where('b.service_type', 'hotel')->where('b.currency', 'USD')
+            $ids = \App\Services\Bookings\Deferred\DeferredPayments::excludeUnpaid(DB::table('rt_bookings as b'), 'b.id')->where('b.channel', 'b2b')->where('b.service_type', 'hotel')->where('b.currency', 'USD')
                 ->whereIn('b.status', ['confirmed', 'completed'])->whereNotNull('b.confirmed_at')
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('rt_loyalty_rules as r')->whereNull('r.company_id')->where('r.enabled', true)->whereColumn('r.currency', 'b.currency')->whereColumn('r.effective_from', '<=', 'b.confirmed_at'))
                 ->where('b.approved_total', '>=', 20)->whereNotNull('b.approved_total')->where('b.approved_total', '>', 0)

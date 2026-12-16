@@ -18,6 +18,19 @@ final class BookingConfirmationController extends Controller
         abort_unless(Str::isUuid($id),404);
         return DB::table('rt_bookings')->where('id',$id)->where('company_id',$company)->where('channel','b2b')->where('service_type','hotel')->first() ?? abort(404);
     }
+    private function payment(Request $request, string $id): array
+    {
+        return app(\App\Services\Bookings\Deferred\DeferredPayments::class)->project($id,(int)$request->user()->getAuthIdentifier());
+    }
+    /** Explicit Pay for a confirmed pay later booking. Creator only; amount and currency are the frozen ones. */
+    public function pay(Request $request, string $booking)
+    {
+        $b=$this->booking($request,strtolower($booking));
+        $user=(int)$request->user()->getAuthIdentifier();
+        abort_unless(DB::table('rt_orders')->where('id',$b->order_id)->where('company_id',$b->company_id)->where('created_by',$user)->exists(),404);
+        $result=app(\App\Services\Bookings\Deferred\DeferredPayments::class)->pay($b->id,$user);
+        return response()->json(['data'=>['booking_id'=>$result['booking_id'],'payment'=>$result['payment']]])->header('Cache-Control','no-store');
+    }
     private function attempt(string $id): ?object
     {
         return DB::table('rt_supplier_booking_attempts')->where('booking_id',$id)->where('operation','ratehawk_hotel_booking')->first();
@@ -31,7 +44,9 @@ final class BookingConfirmationController extends Controller
     {
         $a=$this->attempt($booking);
         if ($a && in_array($a->state,['prepared','form_ready'],true)) {
+            $deferred = \App\Services\Bookings\Deferred\DeferredPayments::exists($booking);
             $flow->abandonBeforeFinish($booking);
+            abort_if($deferred,410,'Prebook expired before the supplier booking was submitted. No payment was taken; create a new draft.');
             abort(410,'Prebook expired before the supplier booking was submitted. Held funds were released; create a new draft.');
         }
         abort(410,'Prebook expired.');
@@ -46,7 +61,7 @@ final class BookingConfirmationController extends Controller
             return response()->json($offline->status($booking))->header('Cache-Control','no-store');
         }
         $a=$this->attempt($booking);
-        return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>$a->state ?? null,'confirmed_at'=>$b->confirmed_at])->header('Cache-Control','no-store');
+        return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>$a->state ?? null,'confirmed_at'=>$b->confirmed_at,'payment'=>$this->payment($request,$booking)])->header('Cache-Control','no-store');
     }
     public function confirm(Request $request, string $booking, RateHawkBookingOrchestrator $flow)
     {
@@ -106,6 +121,13 @@ final class BookingConfirmationController extends Controller
             $flow->startBooking($booking, $form, $rooms, $supplierEmail, $phone, resaleAmount: $resaleAmount);
             $flow->reconcile($booking);
             return $this->status($request,$booking);
+        } catch (\App\Exceptions\DeferredPaymentException $e) {
+            // Nothing was sent to Finish: release the attempt so a new quote can be chosen. Never falls back to Pay now.
+            if (in_array($this->attempt($booking)->state ?? null,['prepared','form_ready'],true)
+                && DB::table('rt_bookings')->where('id',$booking)->value('status')==='draft') {
+                $flow->abandonBeforeFinish($booking);
+            }
+            throw $e;
         } catch (\RuntimeException $e) {
             if ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) throw $e;
             report($e);

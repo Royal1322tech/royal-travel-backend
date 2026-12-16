@@ -8,6 +8,7 @@ final class BookingInvoiceReadService
 {
     public function read(object $b): array
     {
+        app(Deferred\DeferredPayments::class)->assertDocumentsAllowed($b);
         abort_unless(in_array($b->status, ['confirmed','completed','cancelled'], true), 404, 'Invoice not available.');
         $invoice = DB::table('rt_invoices as i')->where('i.company_id',$b->company_id)
             ->where('i.order_id',$b->order_id)->where('i.invoice_no','INV-'.$b->booking_no)

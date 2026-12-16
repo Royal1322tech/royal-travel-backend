@@ -7,6 +7,9 @@ namespace App\Services\Hotels;
 use App\Modules\Bookings\Models\Booking;
 use App\Modules\Bookings\Models\SupplierBookingAttempt;
 use App\Modules\Bookings\Models\SupplierExternalReference;
+use App\Services\Bookings\Deferred\DeferredPaymentExpiry;
+use App\Services\Bookings\Deferred\DeferredPayments;
+use App\Services\Bookings\RoyalCancellationPolicy;
 use App\Services\Finance\B2BWalletReservationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -48,7 +51,12 @@ final class RateHawkBookingOrchestrator
                 throw new RuntimeException('Booking supplier and approved total are required.');
             }
 
-            $this->wallet->reserve($bookingId);
+            if (DeferredPayments::exists($bookingId)) {
+                // Pay later: nothing is held. Verify the frozen price and terms before any supplier call.
+                $this->assertDeferredCommittable($bookingId);
+            } else {
+                $this->wallet->reserve($bookingId);
+            }
             $partnerOrderId = (string) Str::uuid();
             $attempt = new SupplierBookingAttempt();
             $attempt->id = (string) Str::uuid();
@@ -109,10 +117,13 @@ final class RateHawkBookingOrchestrator
         $special = app(\App\Services\Bookings\BookingSpecialRequests::class);
         $supported = config('services.ratehawk.special_requests_enabled', true);
         $hotelComment = $supported ? ($special->text($bookingId) ?? $hotelComment) : null;
+        $this->assertDeferredCommittable($bookingId, $bookingForm);
         // Reject invalid local input before the irreversible supplier-send marker.
         $this->validateFinishInput($bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment, $resaleAmount);
-        $attempt = DB::transaction(function () use ($bookingId, $special) {
+        $attempt = DB::transaction(function () use ($bookingId, $special, $bookingForm) {
             $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
+            // Again under the booking lock: expiry or a closed window must win over the Finish claim.
+            $this->assertDeferredCommittable($bookingId, $bookingForm);
             $special->submitted($bookingId);
             return $attempt;
         });
@@ -171,6 +182,7 @@ final class RateHawkBookingOrchestrator
             $attempt->save();
             $booking->status = 'failed';
             $booking->save();
+            app(DeferredPayments::class)->close($bookingId, 'void', 'booking_failed', 'completed');
             $held = DB::table('rt_financial_reservations')
                 ->where('booking_id', $bookingId)->where('state', 'held')->exists();
             if ($held) {
@@ -222,12 +234,31 @@ final class RateHawkBookingOrchestrator
                 $booking->status = 'confirmed';
                 $booking->confirmed_at = now();
                 $booking->save();
-                $this->wallet->capture($bookingId);
-                app(\App\Services\Loyalty\B2BLoyaltyService::class)->earn($bookingId);
+                $deferred = DeferredPayments::exists($bookingId);
+                if (!$deferred) {
+                    $this->wallet->capture($bookingId);
+                    app(\App\Services\Loyalty\B2BLoyaltyService::class)->earn($bookingId);
+                }
                 $locked->state = 'confirmed';
                 $locked->finished_at = now();
                 $locked->save();
                 \App\Services\Notifications\BusinessNotificationService::booking($booking, 'confirmed');
+
+                if ($deferred) {
+                    // Unpaid: no debit, points, invoice or voucher. A late confirmation starts the cancellation.
+                    app(DeferredPaymentExpiry::class)->confirmed($booking);
+                    DB::afterCommit(function () use ($bookingId): void {
+                        try {
+                            app(DeferredPaymentExpiry::class)->afterConfirmation($bookingId);
+                        } catch (Throwable $error) {
+                            \Illuminate\Support\Facades\Log::warning('Pay later follow-up deferred to the scheduler.', [
+                                'booking_id' => $bookingId, 'error_type' => get_class($error),
+                            ]);
+                        }
+                    });
+
+                    return;
+                }
 
                 DB::afterCommit(function () use ($bookingId): void {
                     try {
@@ -278,6 +309,39 @@ final class RateHawkBookingOrchestrator
         // Keep funds held and do not mark failed or release automatically.
         $this->recordError($attempt->id, new RuntimeException('Supplier reported error; manual classification required.'));
         return ['status' => 'supplier_error_review', 'booking_id' => $bookingId];
+    }
+
+    /**
+     * No-op for Pay now. Pay later needs the stored prebook terms unchanged and still free for an hour and, once
+     * the form exists, the exact deposit that Finish will submit. The supplier form carries no cancellation
+     * terms, so the terms come from the prebook response bound to the submitted book_hash; if a form ever
+     * does carry them, they must match too.
+     */
+    private function assertDeferredCommittable(string $bookingId, ?array $form = null): void
+    {
+        if (!DeferredPayments::exists($bookingId)) {
+            return;
+        }
+        $stored = DB::table('rt_booking_cancellation_policies')->where('booking_id', $bookingId)->first();
+        $terms = fn (mixed $policy, ?string $currency) => array_replace(
+            RoyalCancellationPolicy::fromSupplier($policy), ['rate_currency' => $currency]);
+        $payments = app(DeferredPayments::class);
+        $payments->assertCommittable($bookingId, 'ratehawk',
+            $terms(json_decode($stored->supplier_policy ?? 'null', true), $stored->rate_currency ?? null));
+        if ($form === null) {
+            return;
+        }
+        $deposit = RateHawkBookingService::selectDeposit($form['payment_types'] ?? null);
+        $price = DB::table('rt_booking_price_snapshots')->where('booking_id', $bookingId)->orderByDesc('version')->first();
+        if ($deposit === null || $price?->supplier_cost === null || $deposit['currency_code'] !== trim($price->currency)
+            || bccomp((string) $price->supplier_cost, $deposit['amount'], 6) !== 0) {
+            throw \App\Exceptions\DeferredPaymentException::termsChanged();
+        }
+        foreach ($form['payment_types'] as $option) {
+            if (($option['type'] ?? null) === 'deposit' && isset($option['cancellation_penalties'])) {
+                $payments->assertCommittable($bookingId, 'ratehawk', $terms($option['cancellation_penalties'], $option['currency_code'] ?? null));
+            }
+        }
     }
 
     /**
