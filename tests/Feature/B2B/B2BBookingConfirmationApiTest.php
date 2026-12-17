@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\B2B;
 
+use App\Services\Suppliers\RateHawk\RateHawkClient;
+use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -196,7 +199,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         return [['jpg', 'image/jpeg'], ['png', 'image/png'], ['webp', 'image/webp']];
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('logoFormats')]
+    #[DataProvider('logoFormats')]
     public function test_voucher_uses_royal_branding_with_or_without_a_valid_company_logo(string $extension, string $mime): void
     {
         \Illuminate\Support\Facades\Storage::fake('local');
@@ -453,6 +456,76 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame(['status'], array_column($supplier->calls, 0));
     }
 
+    public static function supplierOutcomes(): iterable
+    {
+        foreach (['booking_form_expired', 'rate_not_found', 'return_path_required'] as $code) {
+            yield "finish $code" => ['finish', $code, 400, true];
+        }
+        foreach (['block', 'charge', 'soldout', 'provider', 'not_allowed', 'booking_finish_did_not_succeed', '3ds'] as $code) {
+            yield "status $code" => ['status', $code, 200, true];
+        }
+        foreach (['finish', 'status'] as $endpoint) {
+            foreach (['timeout', 'unknown', 'unrecognized'] as $code) {
+                yield "$endpoint $code" => [$endpoint, $code, 200, false];
+            }
+        }
+        yield '5xx finish overrides body' => ['finish', 'rate_not_found', 503, false];
+        yield '5xx status overrides body' => ['status', 'soldout', 502, false];
+        yield 'book limit timing pending' => ['status', 'book_limit', 200, false];
+        yield 'status-only error at finish' => ['finish', 'charge', 200, false];
+        yield 'finish-only error at status' => ['status', 'rate_not_found', 400, false];
+    }
+
+    #[DataProvider('supplierOutcomes')]
+    public function test_endpoint_outcome_controls_settlement(string $endpoint, string $code, int $http, bool $terminal): void
+    {
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        $id = $this->createDraft($user, $token, $company);
+        $this->app->forgetInstance(RateHawkClient::class);
+        $calls = [];
+        Http::fake(function ($request) use (&$calls, $endpoint, $code, $http) {
+            $kind = basename(rtrim($request->url(), '/'));
+            $calls[] = $kind;
+            if ($kind === 'form') {
+                return Http::response(['status' => 'ok', 'data' => [
+                    'partner_order_id' => $request['partner_order_id'], 'order_id' => 41345,
+                    'payment_types' => [['type' => 'deposit', 'amount' => self::SUPPLIER_COST, 'currency_code' => 'USD']],
+                ]]);
+            }
+            return $kind === $endpoint
+                ? Http::response(['status' => 'error', 'error' => $code], $http)
+                : Http::response(self::OK_STATUS);
+        });
+        $response = $this->confirm($token, $id);
+        $expectedCalls = $endpoint === 'finish' ? ['form', 'finish'] : ['form', 'finish', 'status'];
+        $this->assertSame($expectedCalls, $calls);
+        $this->assertDatabaseHas('rt_supplier_booking_attempts', ['booking_id' => $id,
+            'last_error_code' => $http >= 500 ? 'http_'.$http : $code]);
+        if ($terminal) {
+            $response->assertOk()->assertJson(['status' => 'failed', 'confirmation_state' => 'failed']);
+            $this->confirm($token, $id)->assertOk()->assertJsonPath('status', 'failed');
+            $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+            $this->assertSame($expectedCalls, $calls);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $id, 'state' => 'released']);
+            $this->assertSame(0, (int) $this->wallet($company)->wallet_reserved_cents);
+        } else {
+            $response->assertStatus($endpoint === 'finish' ? 409 : 200);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $id, 'state' => 'held']);
+            $this->assertSame(5500, (int) $this->wallet($company)->wallet_reserved_cents);
+            $confirmation = Cache::lock('b2b-confirm:'.$id, 300);
+            $this->assertTrue($confirmation->get());
+            $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+            $this->assertSame($expectedCalls, $calls);
+            $confirmation->release();
+            $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+            $this->assertSame([...$expectedCalls, 'status'], $calls);
+        }
+        if ($terminal || $endpoint === 'status') {
+            $this->assertSame(50000, (int) $this->wallet($company)->wallet_cents);
+        }
+    }
+
     public function test_supplier_error_status_keeps_funds_held_for_manual_review(): void
     {
         $companyId = $this->company();
@@ -532,13 +605,13 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $companyId = $this->company();
         [$user, $token] = $this->member($companyId);
         $bookingId = $this->createDraft($user, $token, $companyId);
-        $client = \Mockery::mock(\App\Services\Suppliers\RateHawk\RateHawkClient::class);
+        $client = \Mockery::mock(RateHawkClient::class);
         $client->shouldReceive('post')->once()->withArgs(fn (string $path) => str_ends_with($path, '/booking/form/'))
             ->andReturnUsing(fn (string $path, array $payload) => ['status' => 'ok', 'error' => null, 'data' => [
                 'order_id' => 555002, 'partner_order_id' => $payload['partner_order_id'],
                 'payment_types' => [['type' => 'deposit', 'amount' => '43.00', 'currency_code' => 'USD', 'is_need_credit_card_data' => false]],
             ]]);
-        $this->app->instance(\App\Services\Suppliers\RateHawk\RateHawkClient::class, $client);
+        $this->app->instance(RateHawkClient::class, $client);
 
         $this->confirm($token, $bookingId)->assertStatus(409);
         $this->assertSame('form_ready', $this->attemptState($bookingId));

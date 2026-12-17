@@ -475,12 +475,12 @@ final class DeferredPaymentTest extends TestCase
         $this->assertNoMoneyMoved($booking, $company);
     }
 
-    public function test_supplier_error_after_finish_is_never_treated_as_no_commitment(): void
+    public function test_unknown_after_finish_keeps_expiry_open_until_definitive_failure(): void
     {
         $company = $this->company();
         [$user, $token] = $this->member($company, 'company_admin');
         $booking = $this->submitDraft($user, $token, $company, $this->freeRate($this->cutoff()))->assertCreated()->json('booking_id');
-        $this->supplier(['status' => fn () => ['status' => 'error', 'error' => 'soldout', 'data' => null]]);
+        $this->supplier(['status' => fn () => ['status' => 'error', 'error' => 'unknown', 'data' => null]]);
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/confirm", ['accept_price' => true]);
         $this->passDeadline($booking);
@@ -488,6 +488,24 @@ final class DeferredPaymentTest extends TestCase
         $this->assertSame(['expired', 'awaiting_confirmation'], [$this->deferred($booking)->state, $this->deferred($booking)->release_state]);
         $this->assertNotSame('failed', DB::table('rt_bookings')->where('id', $booking)->value('status'));
         $this->assertDatabaseHas('rt_outbox_events', ['event_key' => "deferred-alert:$booking:confirmation_uncertain", 'state' => 'sent']);
+
+        $this->supplier(['status' => fn () => ['status' => 'error', 'error' => 'soldout']]);
+        app(RateHawkBookingOrchestrator::class)->reconcile($booking);
+        $this->assertSame(['expired', 'completed'], [$this->deferred($booking)->state, $this->deferred($booking)->release_state]);
+        $this->assertNoMoneyMoved($booking, $company);
+    }
+
+    public function test_definitive_supplier_failure_closes_unpaid_booking(): void
+    {
+        $company = $this->company();
+        [$user, $token] = $this->member($company, 'company_admin');
+        $booking = $this->submitDraft($user, $token, $company, $this->freeRate($this->cutoff()))->assertCreated()->json('booking_id');
+        $this->supplier(['finish' => fn () => ['status' => 'error', 'error' => 'rate_not_found']]);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/confirm", ['accept_price' => true])
+            ->assertOk()->assertJsonPath('status', 'failed');
+        $this->assertSame(['void', 'completed'], [$this->deferred($booking)->state, $this->deferred($booking)->release_state]);
+        $this->assertNoMoneyMoved($booking, $company);
     }
 
     public function test_expiry_before_any_supplier_submission_leaves_no_commitment(): void
