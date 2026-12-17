@@ -88,7 +88,15 @@ final class RateHawkBookingService
         // IMPORTANT: On HTTP timeout/5xx or API error 'timeout'/'unknown', do not
         // resend finish blindly. Persist UNKNOWN and checkStatus() instead.
         $response = $this->client->post('/api/b2b/v3/hotel/order/booking/finish/', $payload, 60);
-        self::requireOk($response, 'Start booking');
+        if (($response['status'] ?? null) === 'error') {
+            if (($response['data']['partner_order_id'] ?? $partnerOrderId) !== $partnerOrderId) {
+                throw new RuntimeException('Booking finish partner order ID mismatch.');
+            }
+            throw new RateHawkFinishError(self::errorCode($response));
+        }
+        if (($response['status'] ?? null) !== 'ok' || ($response['error'] ?? null) !== null) {
+            throw new RuntimeException('Ambiguous booking finish response.');
+        }
         return ['status' => 'submitted', 'partner_order_id' => $partnerOrderId];
     }
 
@@ -231,7 +239,8 @@ final class RateHawkBookingService
             'partner_order_id' => $partnerOrderId,
         ], 30);
         $status = $response['status'] ?? null;
-        if (!in_array($status, ['ok', 'processing', 'error', '3ds'], true)) {
+        if (!in_array($status, ['ok', 'processing', 'error', '3ds'], true)
+            || ($status !== 'error' && ($response['error'] ?? null) !== null)) {
             throw new RuntimeException('Unknown or ambiguous booking status response.');
         }
         $data = $response['data'] ?? null;
@@ -240,9 +249,15 @@ final class RateHawkBookingService
         }
         return [
             'status' => $status,
-            'error' => $response['error'] ?? null,
+            'error' => $status === 'error' ? self::errorCode($response) : null,
             'data' => $data,
         ];
+    }
+
+    private static function errorCode(array $response): string
+    {
+        $error = $response['error'] ?? null;
+        return is_string($error) && preg_match('/^[a-z0-9_]{1,120}$/D', $error) ? $error : 'unknown';
     }
 
     private static function assertUuid(string $id): void

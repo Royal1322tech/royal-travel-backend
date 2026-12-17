@@ -56,7 +56,7 @@ final class ReconcileB2BHotelBookings extends Command
                         )
                         ->whereColumn('a.booking_id', 'b.id')
                         ->where('a.operation', 'ratehawk_hotel_booking')
-                        ->whereIn('a.state', ['processing', 'finish_unknown'])
+                        ->whereIn('a.state', ['processing', 'finish_unknown', 'failure_received'])
                         ->where('r.reference_kind', 'ratehawk_order_id');
                 })
                 ->select('b.id', 'b.booking_no')
@@ -68,6 +68,10 @@ final class ReconcileB2BHotelBookings extends Command
             $this->info('Eligible bookings: ' . $bookings->count());
 
             foreach ($bookings as $booking) {
+                $confirmation = Cache::lock('b2b-confirm:' . $booking->id, 300);
+                if (!$confirmation->get()) {
+                    continue;
+                }
                 try {
                     $result = $flow->reconcile($booking->id);
 
@@ -79,6 +83,8 @@ final class ReconcileB2BHotelBookings extends Command
                     $this->error(
                         $booking->booking_no . ': ' . get_class($error)
                     );
+                } finally {
+                    $confirmation->release();
                 }
             }
 

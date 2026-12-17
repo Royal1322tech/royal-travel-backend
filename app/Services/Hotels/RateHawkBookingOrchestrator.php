@@ -138,6 +138,9 @@ final class RateHawkBookingOrchestrator
                 $resaleAmount,
             );
         } catch (Throwable $e) {
+            if ($e instanceof RateHawkFinishError && $e->isDefinitive()) {
+                return $this->failAttempt($attempt, $e->supplierCode);
+            }
             try {
                 $special->followUp($bookingId);
             } catch (Throwable $followUpError) {
@@ -202,12 +205,22 @@ final class RateHawkBookingOrchestrator
             $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
             $this->assertB2BHotel($booking);
             $attempt = $this->attempt($bookingId);
-            if ($attempt === null || !in_array($attempt->state, ['finish_unknown', 'processing', 'confirmed'], true)) {
+            if ($attempt === null || !in_array($attempt->state, ['finish_unknown', 'processing', 'failure_received', 'confirmed', 'failed'], true)) {
                 throw new RuntimeException('Booking is not awaiting supplier finish reconciliation.');
+            }
+            if (in_array($attempt->state, ['finish_unknown', 'processing'], true)
+                && !in_array($booking->status, ['draft', 'pending_supplier'], true)) {
+                throw new RuntimeException('Booking is no longer awaiting supplier confirmation.');
             }
             return $attempt;
         });
 
+        if ($attempt->state === 'failure_received') {
+            return $this->settleFailure($attempt);
+        }
+        if ($attempt->state === 'failed') {
+            return ['status' => 'failed', 'booking_id' => $bookingId];
+        }
         if ($attempt->state === 'confirmed') {
             return ['status' => 'ok', 'booking_id' => $bookingId];
         }
@@ -305,10 +318,62 @@ final class RateHawkBookingOrchestrator
             return ['status' => $status['status'], 'booking_id' => $bookingId];
         }
 
-        // 'error' may be definitive only after supplier-specific classification.
-        // Keep funds held and do not mark failed or release automatically.
-        $this->recordError($attempt->id, new RuntimeException('Supplier reported error; manual classification required.'));
-        return ['status' => 'supplier_error_review', 'booking_id' => $bookingId];
+        $code = $status['error'];
+        if (in_array($code, ['block', 'charge', 'soldout', 'provider', 'not_allowed', 'booking_finish_did_not_succeed', '3ds'], true)) {
+            return $this->failAttempt($attempt, $code);
+        }
+        $this->recordError($attempt->id, $code);
+        return ['status' => match ($code) {
+            'timeout', 'unknown' => 'unknown',
+            'book_limit' => 'book_limit',
+            default => 'supplier_error_review',
+        }, 'booking_id' => $bookingId];
+    }
+
+    private function failAttempt(SupplierBookingAttempt $attempt, string $code): array
+    {
+        // Commit definitive evidence before settlement. A wallet exception or worker crash
+        // must never turn a known supplier failure back into a pollable booking.
+        DB::transaction(function () use ($attempt, $code): void {
+            $locked = SupplierBookingAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            if (in_array($locked->state, ['finish_unknown', 'processing'], true)) {
+                $locked->state = 'failure_received';
+                $locked->last_error_code = $code;
+                $locked->save();
+            }
+        });
+        return $this->settleFailure($attempt);
+    }
+
+    private function settleFailure(SupplierBookingAttempt $attempt): array
+    {
+        return DB::transaction(function () use ($attempt): array {
+            $id = $attempt->booking_id;
+            $booking = Booking::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+            $locked = SupplierBookingAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            if (in_array($locked->state, ['confirmed', 'failed'], true)) {
+                return ['status' => $locked->state === 'confirmed' ? 'ok' : 'failed', 'booking_id' => $id];
+            }
+            if ($locked->state !== 'failure_received' || !in_array($booking->status, ['draft', 'pending_supplier'], true)) {
+                throw new RuntimeException('Unexpected booking state during supplier failure.');
+            }
+            $booking->status = 'failed';
+            $booking->save();
+            $payments = app(DeferredPayments::class);
+            $deferred = $payments->locked($id);
+            if ($deferred === null) {
+                $this->wallet->release($id);
+            } elseif ($deferred->state === 'expired' && $deferred->release_state === 'awaiting_confirmation') {
+                $payments->progress($id, ['release_state' => 'completed']);
+            } elseif (!$payments->close($id, 'void', 'booking_failed', 'completed')) {
+                throw new RuntimeException('Unexpected deferred payment state during supplier failure.');
+            }
+            $locked->state = 'failed';
+            $locked->finished_at = now();
+            $locked->save();
+            \App\Services\Notifications\BusinessNotificationService::booking($booking, 'failed');
+            return ['status' => 'failed', 'booking_id' => $id];
+        }, 3);
     }
 
     /**
@@ -488,12 +553,18 @@ final class RateHawkBookingOrchestrator
         ];
     }
 
-    private function recordError(string $attemptId, Throwable $error): void
+    private function recordError(string $attemptId, Throwable|string $error): void
     {
-        DB::transaction(function () use ($attemptId, $error): void {
+        $code = match (true) {
+            is_string($error) => $error,
+            $error instanceof RateHawkFinishError => $error->supplierCode,
+            $error->getCode() >= 500 && $error->getCode() <= 599 => 'http_' . $error->getCode(),
+            default => class_basename($error),
+        };
+        DB::transaction(function () use ($attemptId, $code): void {
             $attempt = SupplierBookingAttempt::query()->whereKey($attemptId)->lockForUpdate()->first();
-            if ($attempt !== null && $attempt->state !== 'confirmed') {
-                $attempt->last_error_code = substr(class_basename($error), 0, 120);
+            if ($attempt !== null && in_array($attempt->state, ['form_unknown', 'finish_unknown', 'processing'], true)) {
+                $attempt->last_error_code = $code;
                 $attempt->save();
             }
         });

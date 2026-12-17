@@ -89,15 +89,17 @@ final class RateHawkBookingOrchestratorTest extends TestCase
         });
     }
 
-    public function test_processing_keeps_wallet_held(): void
+    #[\PHPUnit\Framework\Attributes\TestWith(['processing'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['3ds'])]
+    public function test_nonfinal_status_keeps_wallet_held(string $status): void
     {
-        $this->withFixture(function (string $bookingId, string $companyId): void {
+        $this->withFixture(function (string $bookingId, string $companyId) use ($status): void {
             $service = app(RateHawkBookingOrchestrator::class);
             $attempt = $service->prepare($bookingId);
             DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->update(['state' => 'finish_unknown']);
-            $this->fakeStatus('processing', $attempt['partner_order_id']);
+            $this->fakeStatus($status, $attempt['partner_order_id']);
             $result = app(RateHawkBookingOrchestrator::class)->reconcile($bookingId);
-            $this->assertSame('processing', $result['status']);
+            $this->assertSame($status, $result['status']);
             $this->assertSame('processing', DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->value('state'));
             $this->assertSame('held', DB::table('rt_financial_reservations')->where('booking_id', $bookingId)->value('state'));
             $this->assertSame('draft', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
@@ -154,12 +156,35 @@ final class RateHawkBookingOrchestratorTest extends TestCase
         });
     }
 
-    private function fakeStatus(string $status, string $partnerId): void
+    public function test_inconsistent_hold_retains_definitive_evidence_for_local_settlement(): void
+    {
+        $this->withFixture(function (string $bookingId, string $companyId): void {
+            $attempt = app(RateHawkBookingOrchestrator::class)->prepare($bookingId);
+            DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->update(['state' => 'processing']);
+            DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)->update(['wallet_reserved_cents' => 0]);
+            $this->fakeStatus('error', $attempt['partner_order_id'], 'soldout');
+            try {
+                app(RateHawkBookingOrchestrator::class)->reconcile($bookingId);
+                $this->fail('Expected wallet settlement to reject an inconsistent hold.');
+            } catch (\LogicException $error) {
+                $this->assertSame('Reserved wallet balance is inconsistent.', $error->getMessage());
+            }
+            $this->assertDatabaseHas('rt_bookings', ['id' => $bookingId, 'status' => 'draft']);
+            $this->assertDatabaseHas('rt_supplier_booking_attempts', ['id' => $attempt['attempt_id'], 'state' => 'failure_received', 'last_error_code' => 'soldout']);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $bookingId, 'state' => 'held']);
+
+            DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)->update(['wallet_reserved_cents' => 5000]);
+            $this->assertSame('failed', app(RateHawkBookingOrchestrator::class)->reconcile($bookingId)['status']);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $bookingId, 'state' => 'released']);
+        });
+    }
+
+    private function fakeStatus(string $status, string $partnerId, string $code = 'supplier_error'): void
     {
         $client = Mockery::mock(RateHawkClient::class);
         $client->shouldReceive('post')->once()
             ->with('/api/b2b/v3/hotel/order/booking/finish/status/', ['partner_order_id' => $partnerId], 30)
-            ->andReturn(['status' => $status, 'error' => $status === 'error' ? 'supplier_error' : null,
+            ->andReturn(['status' => $status, 'error' => $status === 'error' ? $code : null,
                 'data' => ['partner_order_id' => $partnerId]]);
         $this->app->instance(RateHawkClient::class, $client);
     }

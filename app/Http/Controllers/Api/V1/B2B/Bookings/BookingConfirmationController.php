@@ -76,8 +76,8 @@ final class BookingConfirmationController extends Controller
         abort_unless($lock->get(),409,'Confirmation in progress.');
         try {
             $b=$this->booking($request,$booking); $a=$this->attempt($booking);
-            if ($b->status==='confirmed') return $this->status($request,$booking);
-            if ($a && in_array($a->state,['finish_unknown','processing'],true)) {
+            if ($b->status==='confirmed' || ($b->status==='failed' && $a?->state==='failed')) return $this->status($request,$booking);
+            if ($a && in_array($a->state,['finish_unknown','processing','failure_received'],true)) {
                 $flow->reconcile($booking); return $this->status($request,$booking);
             }
             abort_unless($b->status==='draft' && (!$a || in_array($a->state,['prepared','form_ready'],true)),409,'Manual review required.');
