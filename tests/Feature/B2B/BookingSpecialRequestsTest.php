@@ -99,6 +99,7 @@ final class BookingSpecialRequestsTest extends TestCase
             'status' => $delayed ? [['status' => 'processing'], $ok] : [$ok]]);
         $this->withToken($token)->postJson("/api/v1/b2b/bookings/$id/confirm", ['accept_price' => true])->assertOk();
         if ($delayed) {
+            $this->travel(5)->seconds();
             app(RateHawkBookingOrchestrator::class)->reconcile($id);
         }
         app(RateHawkBookingOrchestrator::class)->reconcile($id);
