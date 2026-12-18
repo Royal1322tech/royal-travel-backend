@@ -53,7 +53,7 @@
             @elseif(($attempt->state ?? null) === 'form_ready')
                 <div class="bd-alert bd-warning" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3v1"/></svg><div><strong>Booking preview unavailable or expired</strong><p>Do not send Finish.</p></div></div>
             @endif
-            @if(in_array($attempt->state ?? null, ['finish_unknown','processing','confirmed'], true))
+            @if(in_array($attempt->state ?? null, ['finish_unknown','processing','confirmation_received','failure_received','confirmed'], true))
                 <form method="POST" action="{{ route('admin.bookings.sandbox.reconcile', $booking->id) }}" class="bd-form bd-actions">@csrf
                     <button type="submit" class="bd-btn bd-btn-outline">Check supplier status</button>
                 </form>

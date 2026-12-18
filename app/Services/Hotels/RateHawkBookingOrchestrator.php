@@ -120,45 +120,50 @@ final class RateHawkBookingOrchestrator
         $this->assertDeferredCommittable($bookingId, $bookingForm);
         // Reject invalid local input before the irreversible supplier-send marker.
         $this->validateFinishInput($bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment, $resaleAmount);
-        $attempt = DB::transaction(function () use ($bookingId, $special, $bookingForm) {
-            $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
-            // Again under the booking lock: expiry or a closed window must win over the Finish claim.
-            $this->assertDeferredCommittable($bookingId, $bookingForm);
-            $special->submitted($bookingId);
-            return $attempt;
-        });
-        try {
-            $result = $this->rateHawk->startBooking(
-                (string) $attempt->request_key,
-                $bookingForm,
-                $rooms,
-                $contactEmail,
-                $contactPhone,
-                $hotelComment,
-                $resaleAmount,
-            );
-        } catch (Throwable $e) {
-            if ($e instanceof RateHawkFinishError && $e->isDefinitive()) {
-                return $this->recordOutcome($attempt, 'failure_received', $e->supplierCode);
+        return RateHawkBookingPoll::exclusive($bookingId, function () use (
+            $bookingId, $bookingForm, $rooms, $contactEmail, $contactPhone, $hotelComment,
+            $resaleAmount, $special, $supported
+        ): array {
+            $attempt = DB::transaction(function () use ($bookingId, $special, $bookingForm) {
+                $attempt = $this->claim($bookingId, 'form_ready', 'finish_unknown');
+                // Again under the booking lock: expiry or a closed window must win over the Finish claim.
+                $this->assertDeferredCommittable($bookingId, $bookingForm);
+                $special->submitted($bookingId);
+                return $attempt;
+            });
+            try {
+                $result = $this->rateHawk->startBooking(
+                    (string) $attempt->request_key,
+                    $bookingForm,
+                    $rooms,
+                    $contactEmail,
+                    $contactPhone,
+                    $hotelComment,
+                    $resaleAmount,
+                );
+            } catch (Throwable $e) {
+                if ($e instanceof RateHawkFinishError && $e->isDefinitive()) {
+                    return $this->recordOutcome($attempt, 'failure_received', $e->supplierCode);
+                }
+                try {
+                    $special->followUp($bookingId);
+                } catch (Throwable $followUpError) {
+                    \Illuminate\Support\Facades\Log::warning('Special request follow-up deferred.', ['booking_id' => $bookingId]);
+                }
+                $this->recordError($attempt->id, $e);
+                throw new RuntimeException('Booking finish outcome uncertain. Check status; never resubmit blindly.', 0, $e);
             }
             try {
-                $special->followUp($bookingId);
-            } catch (Throwable $followUpError) {
-                \Illuminate\Support\Facades\Log::warning('Special request follow-up deferred.', ['booking_id' => $bookingId]);
+                if ($supported) {
+                    $special->accepted($bookingId);
+                } else {
+                    $special->followUp($bookingId, 'unsupported');
+                }
+            } catch (Throwable $error) {
+                \Illuminate\Support\Facades\Log::warning('Special request acceptance requires review.', ['booking_id' => $bookingId]);
             }
-            $this->recordError($attempt->id, $e);
-            throw new RuntimeException('Booking finish outcome uncertain. Check status; never resubmit blindly.', 0, $e);
-        }
-        try {
-            if ($supported) {
-                $special->accepted($bookingId);
-            } else {
-                $special->followUp($bookingId, 'unsupported');
-            }
-        } catch (Throwable $error) {
-            \Illuminate\Support\Facades\Log::warning('Special request acceptance requires review.', ['booking_id' => $bookingId]);
-        }
-        return $result;
+            return $result;
+        }, startingFinish: true);
     }
 
     /**
@@ -201,6 +206,11 @@ final class RateHawkBookingOrchestrator
      */
     public function reconcile(string $bookingId): array
     {
+        return RateHawkBookingPoll::exclusive($bookingId, fn () => $this->reconcileLocked($bookingId));
+    }
+
+    private function reconcileLocked(string $bookingId): array
+    {
         $attempt = DB::transaction(function () use ($bookingId): SupplierBookingAttempt {
             $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
             $this->assertB2BHotel($booking);
@@ -227,6 +237,9 @@ final class RateHawkBookingOrchestrator
         if ($attempt->state === 'confirmed') {
             return ['status' => 'ok', 'booking_id' => $bookingId];
         }
+        if (!RateHawkBookingPoll::claim($attempt->id)) {
+            return ['status' => 'processing', 'booking_id' => $bookingId];
+        }
         try {
             $status = $this->rateHawk->checkStatus((string) $attempt->request_key);
         } catch (Throwable $e) {
@@ -250,13 +263,12 @@ final class RateHawkBookingOrchestrator
         }
 
         $code = $status['error'];
-        if (in_array($code, ['block', 'charge', 'soldout', 'provider', 'not_allowed', 'booking_finish_did_not_succeed', '3ds'], true)) {
+        if (RateHawkBookingPoll::definitiveStatusError($code)) {
             return $this->recordOutcome($attempt, 'failure_received', $code);
         }
         $this->recordError($attempt->id, $code);
         return ['status' => match ($code) {
             'timeout', 'unknown' => 'unknown',
-            'book_limit' => 'book_limit',
             default => 'supplier_error_review',
         }, 'booking_id' => $bookingId];
     }
@@ -569,6 +581,7 @@ final class RateHawkBookingOrchestrator
         $code = match (true) {
             is_string($error) => $error,
             $error instanceof RateHawkFinishError => $error->supplierCode,
+            in_array($error->getCode(), [408, 429], true),
             $error->getCode() >= 500 && $error->getCode() <= 599 => 'http_' . $error->getCode(),
             default => class_basename($error),
         };

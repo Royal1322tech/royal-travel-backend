@@ -460,6 +460,7 @@ final class AdminRateHawkBookingFlowTest extends TestCase
             $this->assertSame('processing', $this->attemptState($attempt['attempt_id']));
             $this->assertSame('draft', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
 
+            $this->travel(5)->seconds();
             $this->fakeStatus('ok', $attempt['partner_order_id']);
             $this->assertSame('ok', app(AdminRateHawkBookingFinishService::class)->reconcile($bookingId)['status']);
             $this->assertSame('confirmed', $this->attemptState($attempt['attempt_id']));
@@ -483,12 +484,36 @@ final class AdminRateHawkBookingFlowTest extends TestCase
             $this->assertSame('supplier_error_review', $result['status']);
             $this->assertSame('finish_unknown', $this->attemptState($attempt['attempt_id']));
 
+            $this->travel(5)->seconds();
             $client = Mockery::mock(RateHawkClient::class);
             $client->shouldReceive('post')->once()->andThrow(new RuntimeException('Simulated timeout'));
             $this->app->instance(RateHawkClient::class, $client);
             $this->assertSame('unknown', app(AdminRateHawkBookingFinishService::class)->reconcile($bookingId)['status']);
             $this->assertSame('finish_unknown', $this->attemptState($attempt['attempt_id']));
             $this->assertSame('draft', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
+        });
+    }
+
+    public function test_terminal_supplier_failure_recovers_locally(): void
+    {
+        $this->inRollbackTransaction(function (): void {
+            [$booking, $attempt] = $this->finishUnknownBooking();
+            $this->fakeStatus('error', $attempt['partner_order_id'], 'soldout');
+            $row = DB::table('rt_bookings')->where('id', $booking);
+            $row->update(['status' => 'failed']);
+            try {
+                app(AdminRateHawkBookingFinishService::class)->reconcile($booking);
+                $this->fail('Expected inconsistent local booking state to block settlement.');
+            } catch (RuntimeException $error) {
+                $this->assertStringContainsString('Unexpected booking state', $error->getMessage());
+            }
+            $this->assertSame('failure_received', $this->attemptState($attempt['attempt_id']));
+            $row->update(['status' => 'draft']);
+            $this->forbidSupplierCalls();
+            $service = app(AdminRateHawkBookingFinishService::class);
+            $this->assertSame('failed', $service->reconcile($booking)['status']);
+            $this->assertSame('failed', $service->reconcile($booking)['status']);
+            $this->assertSame('failed', $row->value('status'));
         });
     }
 
@@ -700,12 +725,12 @@ final class AdminRateHawkBookingFlowTest extends TestCase
         }
     }
 
-    private function fakeStatus(string $status, string $partnerId): void
+    private function fakeStatus(string $status, string $partnerId, string $code = 'supplier_error'): void
     {
         $client = Mockery::mock(RateHawkClient::class);
         $client->shouldReceive('post')->once()
             ->with('/api/b2b/v3/hotel/order/booking/finish/status/', ['partner_order_id' => $partnerId], 30)
-            ->andReturn(['status' => $status, 'error' => $status === 'error' ? 'supplier_error' : null,
+            ->andReturn(['status' => $status, 'error' => $status === 'error' ? $code : null,
                 'data' => ['partner_order_id' => $partnerId]]);
         $this->app->instance(RateHawkClient::class, $client);
     }
