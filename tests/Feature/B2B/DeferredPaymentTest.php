@@ -467,6 +467,7 @@ final class DeferredPaymentTest extends TestCase
         $this->assertSame('draft', DB::table('rt_bookings')->where('id', $booking)->value('status'), 'No fabricated failure.');
 
         $calls = $this->supplier(['info' => $this->info($cutoff), 'cancel' => fn () => $this->cancelled()]);
+        $this->travel(5)->seconds();
         app(RateHawkBookingOrchestrator::class)->reconcile($booking);
         $this->assertNotNull(DB::table('rt_bookings')->where('id', $booking)->value('confirmed_at'), 'Late confirmation evidence is preserved.');
         $this->assertSame(1, $calls->count('cancel'));
@@ -490,6 +491,7 @@ final class DeferredPaymentTest extends TestCase
         $this->assertDatabaseHas('rt_outbox_events', ['event_key' => "deferred-alert:$booking:confirmation_uncertain", 'state' => 'sent']);
 
         $this->supplier(['status' => fn () => ['status' => 'error', 'error' => 'soldout']]);
+        $this->travel(5)->seconds();
         app(RateHawkBookingOrchestrator::class)->reconcile($booking);
         $this->assertSame(['expired', 'completed'], [$this->deferred($booking)->state, $this->deferred($booking)->release_state]);
         $this->assertNoMoneyMoved($booking, $company);

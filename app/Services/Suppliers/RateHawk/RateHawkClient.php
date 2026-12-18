@@ -117,7 +117,7 @@ public function post(
         );
 
     if (! $response->successful()) {
-        if ($response->clientError() && in_array($path, [
+        if ($response->clientError() && !in_array($response->status(), [408, 429], true) && in_array($path, [
             '/api/b2b/v3/hotel/order/booking/finish/',
             '/api/b2b/v3/hotel/order/booking/finish/status/',
         ], true) && $response->json('status') === 'error') {

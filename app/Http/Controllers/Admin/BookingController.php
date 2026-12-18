@@ -85,7 +85,10 @@ class BookingController extends Controller
         try {
             $p = $service->preview($id);
             if (bccomp($p['supplier_cost'], $v['supplier_cost'], 6) !== 0) { throw new \RuntimeException('Price changed'); }
-            $service->finish($id);
+            $result = $service->finish($id);
+            if (($result['status'] ?? null) === 'failed') {
+                return redirect()->route('admin.bookings.show', $id)->withErrors(['booking' => 'Supplier booking failed.']);
+            }
             return redirect()->route('admin.bookings.show', $id)->with('notice', 'Finish submitted. Check supplier status.');
         } catch (\Throwable $e) {
             return redirect()->route('admin.bookings.show', $id)->withErrors(['booking' => 'Finish blocked or outcome uncertain. Review attempt state; never resend an uncertain Finish.']);

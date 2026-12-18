@@ -402,6 +402,10 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertCount(0, $this->customerMessages());
         $supplier = $this->fakeSupplier(['status' => [self::OK_STATUS]]);
         $account = DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId);
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->confirm($token, $bookingId)->assertOk()->assertJsonPath('confirmation_state', 'processing');
+        $this->assertSame([], $supplier->calls);
+        $this->travel(5)->seconds();
         $account->update(['wallet_reserved_cents' => 0]);
         $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
         $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/status")
@@ -465,6 +469,35 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame(['status'], array_column($supplier->calls, 0));
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['ok'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['soldout'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['book_limit'])]
+    public function test_unknown_finish_and_status_are_polled_until_a_supplier_outcome(string $outcome): void
+    {
+        $company = $this->company();
+        [$user, $token] = $this->member($company);
+        $booking = $this->createDraft($user, $token, $company);
+        $unknown = ['status' => 'error', 'error' => 'unknown'];
+        $supplier = $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [$unknown],
+            'status' => [$unknown, $outcome === 'ok' ? self::OK_STATUS : ['status' => 'error', 'error' => $outcome]]]);
+        $this->freezeTime();
+        $this->confirm($token, $booking)->assertStatus(409);
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->travel(4)->seconds();
+        $this->confirm($token, $booking)->assertOk();
+        $this->assertSame(['form', 'finish', 'status'], array_column($supplier->calls, 0));
+        $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $booking, 'state' => 'held']);
+        $this->travel(1)->seconds();
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->travel(5)->seconds();
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->assertSame(['form', 'finish', 'status', 'status'], array_column($supplier->calls, 0));
+        $this->assertDatabaseHas('rt_supplier_booking_attempts', ['booking_id' => $booking, 'status_poll_count' => 2,
+            'state' => $outcome === 'ok' ? 'confirmed' : 'failed']);
+        $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $booking,
+            'state' => $outcome === 'ok' ? 'captured' : 'released']);
+    }
+
     public static function supplierOutcomes(): iterable
     {
         foreach (['booking_form_expired', 'rate_not_found', 'return_path_required'] as $code) {
@@ -478,9 +511,11 @@ final class B2BBookingConfirmationApiTest extends TestCase
                 yield "$endpoint $code" => [$endpoint, $code, 200, false];
             }
         }
+        yield 'request timeout overrides Finish body' => ['finish', 'rate_not_found', 408, false];
+        yield 'rate limit overrides status body' => ['status', 'soldout', 429, false];
         yield '5xx finish overrides body' => ['finish', 'rate_not_found', 503, false];
         yield '5xx status overrides body' => ['status', 'soldout', 502, false];
-        yield 'book limit timing pending' => ['status', 'book_limit', 200, false];
+        yield 'supplier cut-off reached' => ['status', 'book_limit', 200, true];
         yield 'status-only error at finish' => ['finish', 'charge', 200, false];
         yield 'finish-only error at status' => ['status', 'rate_not_found', 400, false];
     }
@@ -510,7 +545,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $expectedCalls = $endpoint === 'finish' ? ['form', 'finish'] : ['form', 'finish', 'status'];
         $this->assertSame($expectedCalls, $calls);
         $this->assertDatabaseHas('rt_supplier_booking_attempts', ['booking_id' => $id,
-            'last_error_code' => $http >= 500 ? 'http_'.$http : $code]);
+            'last_error_code' => ($http >= 500 || in_array($http, [408, 429], true)) ? 'http_'.$http : $code]);
         if ($terminal) {
             $response->assertOk()->assertJson(['status' => 'failed', 'confirmation_state' => 'failed']);
             $this->confirm($token, $id)->assertOk()->assertJsonPath('status', 'failed');
@@ -527,6 +562,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
             $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
             $this->assertSame($expectedCalls, $calls);
             $confirmation->release();
+            $this->travel(5)->seconds();
             $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
             $this->assertSame([...$expectedCalls, 'status'], $calls);
         }

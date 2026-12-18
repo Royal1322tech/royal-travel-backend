@@ -42,6 +42,11 @@ final class AdminRateHawkBookingFinishService
     /** Sends ONE supplier Finish request; never called from a public route. */
     public function finish(string $bookingId): array
     {
+        return RateHawkBookingPoll::exclusive($bookingId, fn () => $this->finishLocked($bookingId), startingFinish: true);
+    }
+
+    private function finishLocked(string $bookingId): array
+    {
         $this->assertSandbox();
         if (config('services.ratehawk.allow_sandbox_finish') !== true) {
             throw new RuntimeException('Sandbox Finish is disabled. Explicit approval and configuration required.');
@@ -71,6 +76,9 @@ final class AdminRateHawkBookingFinishService
                 $data['phone'],
             );
         } catch (Throwable $e) {
+            if ($e instanceof RateHawkFinishError && $e->isDefinitive()) {
+                return $this->recordOutcome($bookingId, $data['attempt']->id, 'failure_received', $e->supplierCode);
+            }
             DB::table('rt_supplier_booking_attempts')->where('id', $data['attempt']->id)
                 ->where('state', 'finish_unknown')
                 ->update(['last_error_code' => substr(class_basename($e), 0, 120)]);
@@ -82,56 +90,74 @@ final class AdminRateHawkBookingFinishService
     /** Read-only supplier status request, followed by guarded local state update. */
     public function reconcile(string $bookingId): array
     {
+        return RateHawkBookingPoll::exclusive($bookingId, fn () => $this->reconcileLocked($bookingId));
+    }
+
+    private function reconcileLocked(string $bookingId): array
+    {
         $this->assertSandbox();
-        $context = DB::transaction(function () use ($bookingId): array {
-            $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->first();
-            $this->assertB2C($booking);
-            $attempt = DB::table('rt_supplier_booking_attempts')
-                ->where('booking_id', $bookingId)->where('operation', self::OPERATION)
-                ->lockForUpdate()->first();
-            if (!$attempt || !in_array($attempt->state, ['finish_unknown', 'processing', 'confirmed'], true)) {
-                throw new RuntimeException('Booking is not awaiting Finish reconciliation.');
-            }
-            if ($attempt->state === 'confirmed') {
-                return ['confirmed' => true];
-            }
-            return ['confirmed' => false, 'attempt_id' => (string) $attempt->id,
-                'partner_order_id' => (string) $attempt->request_key];
-        });
-        if ($context['confirmed']) {
-            return ['booking_id' => $bookingId, 'status' => 'ok'];
+        $this->assertB2C(DB::table('rt_bookings')->where('id', $bookingId)->first());
+        $attempt = DB::table('rt_supplier_booking_attempts')->where('booking_id', $bookingId)
+            ->where('operation', self::OPERATION)->firstOrFail();
+        if (in_array($attempt->state, ['confirmed', 'failed'], true)) {
+            return ['booking_id' => $bookingId, 'status' => $attempt->state === 'confirmed' ? 'ok' : 'failed'];
+        }
+        if (in_array($attempt->state, ['confirmation_received', 'failure_received'], true)) {
+            return $this->settle($bookingId, $attempt->id);
+        }
+        if (!in_array($attempt->state, ['processing', 'finish_unknown'], true)) {
+            throw new RuntimeException('Booking is not awaiting Finish reconciliation.');
+        }
+        if (!RateHawkBookingPoll::claim($attempt->id)) {
+            return ['booking_id' => $bookingId, 'status' => 'processing'];
         }
         try {
-            $status = $this->rateHawk->checkStatus($context['partner_order_id']);
+            $status = $this->rateHawk->checkStatus($attempt->request_key);
         } catch (Throwable $e) {
             return ['booking_id' => $bookingId, 'status' => 'unknown'];
         }
         if ($status['status'] === 'ok') {
-            DB::transaction(function () use ($bookingId, $context): void {
-                $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->first();
-                $this->assertB2C($booking);
-                $attempt = DB::table('rt_supplier_booking_attempts')->where('id', $context['attempt_id'])
-                    ->lockForUpdate()->first();
-                if ($attempt->state === 'confirmed') { return; }
-                if (!in_array($attempt->state, ['finish_unknown', 'processing'], true)
-                    || !in_array($booking->status, ['draft', 'pending_supplier'], true)) {
-                    throw new RuntimeException('Unexpected booking state during reconciliation.');
-                }
-                DB::table('rt_bookings')->where('id', $bookingId)
-                    ->update(['status' => 'confirmed', 'confirmed_at' => now()]);
-                DB::table('rt_supplier_booking_attempts')->where('id', $attempt->id)
-                    ->update(['state' => 'confirmed', 'finished_at' => now(), 'last_error_code' => null]);
-            }, 3);
-            return ['booking_id' => $bookingId, 'status' => 'ok'];
+            return $this->recordOutcome($bookingId, $attempt->id, 'confirmation_received');
+        }
+        if (RateHawkBookingPoll::definitiveStatusError($status['error'])) {
+            return $this->recordOutcome($bookingId, $attempt->id, 'failure_received', $status['error']);
         }
         if (in_array($status['status'], ['processing', '3ds'], true)) {
-            DB::table('rt_supplier_booking_attempts')->where('id', $context['attempt_id'])
+            DB::table('rt_supplier_booking_attempts')->where('id', $attempt->id)
                 ->whereIn('state', ['finish_unknown', 'processing'])->update(['state' => 'processing']);
             return ['booking_id' => $bookingId, 'status' => $status['status']];
         }
         // Error classification is supplier-specific. Do not release funds or retry.
         return ['booking_id' => $bookingId, 'status' => 'supplier_error_review',
             'supplier_error' => is_string($status['error'] ?? null) ? $status['error'] : null];
+    }
+
+    private function recordOutcome(string $bookingId, string $attemptId, string $state, ?string $code = null): array
+    {
+        DB::table('rt_supplier_booking_attempts')->where('id', $attemptId)
+            ->whereIn('state', ['processing', 'finish_unknown'])
+            ->update(['state' => $state, 'last_error_code' => $code]);
+        return $this->settle($bookingId, $attemptId);
+    }
+
+    private function settle(string $bookingId, string $attemptId): array
+    {
+        return DB::transaction(function () use ($bookingId, $attemptId): array {
+            $booking = DB::table('rt_bookings')->where('id', $bookingId)->lockForUpdate()->first();
+            $this->assertB2C($booking);
+            $attempt = DB::table('rt_supplier_booking_attempts')->where('id', $attemptId)->lockForUpdate()->firstOrFail();
+            if (!in_array($attempt->state, ['confirmation_received', 'failure_received'], true)
+                || !in_array($booking->status, ['draft', 'pending_supplier'], true)) {
+                throw new RuntimeException('Unexpected booking state during reconciliation.');
+            }
+            $confirmed = $attempt->state === 'confirmation_received';
+            $state = $confirmed ? 'confirmed' : 'failed';
+            DB::table('rt_bookings')->where('id', $bookingId)
+                ->update($confirmed ? ['status' => $state, 'confirmed_at' => now()] : ['status' => $state]);
+            DB::table('rt_supplier_booking_attempts')->where('id', $attemptId)
+                ->update(['state' => $state, 'finished_at' => now()]);
+            return ['booking_id' => $bookingId, 'status' => $confirmed ? 'ok' : 'failed'];
+        }, 3);
     }
 
     private function loadAndValidate(string $bookingId, bool $lock = false): array

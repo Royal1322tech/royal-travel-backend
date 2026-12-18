@@ -28,7 +28,8 @@ Schedule::command('royal:fx-sync')
     });
 
 Schedule::command('bookings:reconcile-b2b-hotels')
-    ->everyMinute()
+    ->everyFiveSeconds()
+    ->runInBackground()
     ->withoutOverlapping(15);
 
 Schedule::command('royal:reconcile-cancellations --limit=20')

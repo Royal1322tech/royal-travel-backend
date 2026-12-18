@@ -57,13 +57,17 @@ final class ReconcileB2BHotelBookings extends Command
                         ->whereColumn('a.booking_id', 'b.id')
                         ->where('a.operation', 'ratehawk_hotel_booking')
                         ->whereIn('a.state', ['processing', 'finish_unknown', 'confirmation_received', 'failure_received'])
+                        ->where(function ($due) {
+                            $due->whereIn('a.state', ['confirmation_received', 'failure_received'])
+                                ->orWhereNull('a.next_status_poll_at')
+                                ->orWhere('a.next_status_poll_at', '<=', now()->format('Y-m-d H:i:s.uP'));
+                        })
                         ->where('r.reference_kind', 'ratehawk_order_id');
                 })
                 ->select('b.id', 'b.booking_no')
-                ->distinct()
-                ->get()
-                ->shuffle()
-                ->take(5);
+                ->inRandomOrder()
+                ->limit(5)
+                ->get();
 
             $this->info('Eligible bookings: ' . $bookings->count());
 
