@@ -139,7 +139,7 @@ final class RateHawkBookingOrchestrator
             );
         } catch (Throwable $e) {
             if ($e instanceof RateHawkFinishError && $e->isDefinitive()) {
-                return $this->failAttempt($attempt, $e->supplierCode);
+                return $this->recordOutcome($attempt, 'failure_received', $e->supplierCode);
             }
             try {
                 $special->followUp($bookingId);
@@ -205,7 +205,7 @@ final class RateHawkBookingOrchestrator
             $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
             $this->assertB2BHotel($booking);
             $attempt = $this->attempt($bookingId);
-            if ($attempt === null || !in_array($attempt->state, ['finish_unknown', 'processing', 'failure_received', 'confirmed', 'failed'], true)) {
+            if ($attempt === null || !in_array($attempt->state, ['finish_unknown', 'processing', 'confirmation_received', 'failure_received', 'confirmed', 'failed'], true)) {
                 throw new RuntimeException('Booking is not awaiting supplier finish reconciliation.');
             }
             if (in_array($attempt->state, ['finish_unknown', 'processing'], true)
@@ -215,6 +215,9 @@ final class RateHawkBookingOrchestrator
             return $attempt;
         });
 
+        if ($attempt->state === 'confirmation_received') {
+            return $this->settleConfirmation($attempt);
+        }
         if ($attempt->state === 'failure_received') {
             return $this->settleFailure($attempt);
         }
@@ -232,79 +235,7 @@ final class RateHawkBookingOrchestrator
         }
 
         if ($status['status'] === 'ok') {
-            DB::transaction(function () use ($bookingId, $attempt): void {
-                $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
-                $locked = SupplierBookingAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
-                if ($locked->state === 'confirmed') {
-                    return;
-                }
-                if (!in_array($locked->state, ['finish_unknown', 'processing'], true)) {
-                    throw new RuntimeException('Unexpected attempt state during confirmation.');
-                }
-                if (!in_array($booking->status, ['draft', 'pending_supplier'], true)) {
-                    throw new RuntimeException('Unexpected booking status during confirmation.');
-                }
-                $booking->status = 'confirmed';
-                $booking->confirmed_at = now();
-                $booking->save();
-                $deferred = DeferredPayments::exists($bookingId);
-                if (!$deferred) {
-                    $this->wallet->capture($bookingId);
-                    app(\App\Services\Loyalty\B2BLoyaltyService::class)->earn($bookingId);
-                }
-                $locked->state = 'confirmed';
-                $locked->finished_at = now();
-                $locked->save();
-                \App\Services\Notifications\BusinessNotificationService::booking($booking, 'confirmed');
-
-                if ($deferred) {
-                    // Unpaid: no debit, points, invoice or voucher. A late confirmation starts the cancellation.
-                    app(DeferredPaymentExpiry::class)->confirmed($booking);
-                    DB::afterCommit(function () use ($bookingId): void {
-                        try {
-                            app(DeferredPaymentExpiry::class)->afterConfirmation($bookingId);
-                        } catch (Throwable $error) {
-                            \Illuminate\Support\Facades\Log::warning('Pay later follow-up deferred to the scheduler.', [
-                                'booking_id' => $bookingId, 'error_type' => get_class($error),
-                            ]);
-                        }
-                    });
-
-                    return;
-                }
-
-                DB::afterCommit(function () use ($bookingId): void {
-                    try {
-                        $invoice = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
-
-                        DB::transaction(function () use ($invoice, $bookingId): void {
-                            $booking = Booking::query()
-                                ->whereKey($bookingId)
-                                ->lockForUpdate()
-                                ->firstOrFail();
-
-                            if (!DB::table('rt_b2b_invoice_mail_deliveries')
-                                ->where('booking_id', $bookingId)->exists()) {
-                                $invoice->record($booking);
-                            }
-                        });
-
-                        $invoice->deliver($bookingId);
-                    } catch (Throwable $error) {
-                        \Illuminate\Support\Facades\Log::error(
-                            'Confirmed booking invoice requires review.',
-                            [
-                                'booking_id' => $bookingId,
-                                'error_type' => get_class($error),
-                            ]
-                        );
-                    }
-                });
-                DB::afterCommit(function () use ($bookingId): void {
-                    app(\App\Services\Bookings\RoyalInternalBookingMail::class)->send($bookingId);
-                });
-            });
-            return ['status' => 'ok', 'booking_id' => $bookingId];
+            return $this->recordOutcome($attempt, 'confirmation_received');
         }
 
         if ($status['status'] === 'processing' || $status['status'] === '3ds') {
@@ -320,7 +251,7 @@ final class RateHawkBookingOrchestrator
 
         $code = $status['error'];
         if (in_array($code, ['block', 'charge', 'soldout', 'provider', 'not_allowed', 'booking_finish_did_not_succeed', '3ds'], true)) {
-            return $this->failAttempt($attempt, $code);
+            return $this->recordOutcome($attempt, 'failure_received', $code);
         }
         $this->recordError($attempt->id, $code);
         return ['status' => match ($code) {
@@ -330,19 +261,99 @@ final class RateHawkBookingOrchestrator
         }, 'booking_id' => $bookingId];
     }
 
-    private function failAttempt(SupplierBookingAttempt $attempt, string $code): array
+    private function settleConfirmation(SupplierBookingAttempt $attempt): array
     {
-        // Commit definitive evidence before settlement. A wallet exception or worker crash
-        // must never turn a known supplier failure back into a pollable booking.
-        DB::transaction(function () use ($attempt, $code): void {
+        $bookingId = $attempt->booking_id;
+        DB::transaction(function () use ($bookingId, $attempt): void {
+            $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
+            $locked = SupplierBookingAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+            if ($locked->state === 'confirmed') {
+                return;
+            }
+            if ($locked->state !== 'confirmation_received') {
+                throw new RuntimeException('Unexpected attempt state during confirmation.');
+            }
+            if (!in_array($booking->status, ['draft', 'pending_supplier'], true)) {
+                throw new RuntimeException('Unexpected booking status during confirmation.');
+            }
+            $booking->status = 'confirmed';
+            $booking->confirmed_at = now();
+            $booking->save();
+            $deferred = DeferredPayments::exists($bookingId);
+            if (!$deferred) {
+                $this->wallet->capture($bookingId);
+                app(\App\Services\Loyalty\B2BLoyaltyService::class)->earn($bookingId);
+            }
+            $locked->state = 'confirmed';
+            $locked->finished_at = now();
+            $locked->save();
+            \App\Services\Notifications\BusinessNotificationService::booking($booking, 'confirmed');
+
+            if ($deferred) {
+                // Unpaid: no debit, points, invoice or voucher. A late confirmation starts the cancellation.
+                app(DeferredPaymentExpiry::class)->confirmed($booking);
+                DB::afterCommit(function () use ($bookingId): void {
+                    try {
+                        app(DeferredPaymentExpiry::class)->afterConfirmation($bookingId);
+                    } catch (Throwable $error) {
+                        \Illuminate\Support\Facades\Log::warning('Pay later follow-up deferred to the scheduler.', [
+                            'booking_id' => $bookingId, 'error_type' => get_class($error),
+                        ]);
+                    }
+                });
+
+                return;
+            }
+
+            DB::afterCommit(function () use ($bookingId): void {
+                try {
+                    $invoice = app(\App\Services\Bookings\B2BConfirmationInvoice::class);
+
+                    DB::transaction(function () use ($invoice, $bookingId): void {
+                        $booking = Booking::query()
+                            ->whereKey($bookingId)
+                            ->lockForUpdate()
+                            ->firstOrFail();
+
+                        if (!DB::table('rt_b2b_invoice_mail_deliveries')
+                            ->where('booking_id', $bookingId)->exists()) {
+                            $invoice->record($booking);
+                        }
+                    });
+
+                    $invoice->deliver($bookingId);
+                } catch (Throwable $error) {
+                    \Illuminate\Support\Facades\Log::error(
+                        'Confirmed booking invoice requires review.',
+                        [
+                            'booking_id' => $bookingId,
+                            'error_type' => get_class($error),
+                        ]
+                    );
+                }
+            });
+            DB::afterCommit(function () use ($bookingId): void {
+                app(\App\Services\Bookings\RoyalInternalBookingMail::class)->send($bookingId);
+            });
+        });
+        return ['status' => 'ok', 'booking_id' => $bookingId];
+    }
+
+    private function recordOutcome(SupplierBookingAttempt $attempt, string $state, ?string $code = null): array
+    {
+        // A failed local transaction must leave the definitive supplier outcome intact.
+        $stored = DB::transaction(function () use ($attempt, $state, $code): string {
             $locked = SupplierBookingAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
             if (in_array($locked->state, ['finish_unknown', 'processing'], true)) {
-                $locked->state = 'failure_received';
+                $locked->state = $state;
                 $locked->last_error_code = $code;
                 $locked->save();
             }
+            return $locked->state;
         });
-        return $this->settleFailure($attempt);
+        return in_array($stored, ['confirmation_received', 'confirmed'], true)
+            ? $this->settleConfirmation($attempt)
+            : $this->settleFailure($attempt);
     }
 
     private function settleFailure(SupplierBookingAttempt $attempt): array

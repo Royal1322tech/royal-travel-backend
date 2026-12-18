@@ -2,6 +2,7 @@
 namespace App\Http\Controllers\Api\V1\B2B\Bookings;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Bookings\Models\SupplierBookingAttempt;
 use App\Services\Hotels\RateHawkBookingOrchestrator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -61,7 +62,7 @@ final class BookingConfirmationController extends Controller
             return response()->json($offline->status($booking))->header('Cache-Control','no-store');
         }
         $a=$this->attempt($booking);
-        return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>$a->state ?? null,'confirmed_at'=>$b->confirmed_at,'payment'=>$this->payment($request,$booking)])->header('Cache-Control','no-store');
+        return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>SupplierBookingAttempt::clientState($a->state ?? null),'confirmed_at'=>$b->confirmed_at,'payment'=>$this->payment($request,$booking)])->header('Cache-Control','no-store');
     }
     public function confirm(Request $request, string $booking, RateHawkBookingOrchestrator $flow)
     {
@@ -77,7 +78,7 @@ final class BookingConfirmationController extends Controller
         try {
             $b=$this->booking($request,$booking); $a=$this->attempt($booking);
             if ($b->status==='confirmed' || ($b->status==='failed' && $a?->state==='failed')) return $this->status($request,$booking);
-            if ($a && in_array($a->state,['finish_unknown','processing','failure_received'],true)) {
+            if ($a && in_array($a->state,['finish_unknown','processing','confirmation_received','failure_received'],true)) {
                 $flow->reconcile($booking); return $this->status($request,$booking);
             }
             abort_unless($b->status==='draft' && (!$a || in_array($a->state,['prepared','form_ready'],true)),409,'Manual review required.');
@@ -131,7 +132,7 @@ final class BookingConfirmationController extends Controller
         } catch (\RuntimeException $e) {
             if ($e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface) throw $e;
             report($e);
-            return response()->json(['booking_id'=>$booking,'confirmation_state'=>$this->attempt($booking)->state ?? null,'message'=>'Confirmation not completed. Check status; manual review may be required.'],409);
+            return response()->json(['booking_id'=>$booking,'confirmation_state'=>SupplierBookingAttempt::clientState($this->attempt($booking)->state ?? null),'message'=>'Confirmation not completed. Check status; manual review may be required.'],409);
         } finally { $lock->release(); }
     }
 }
