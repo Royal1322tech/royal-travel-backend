@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\B2B\Bookings;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Bookings\Models\SupplierBookingAttempt;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -91,7 +92,7 @@ final class BookingReadController extends Controller
             ->paginate((int) ($data['per_page'] ?? 20))->withQueryString();
         $payments = $this->payments($page->getCollection()->pluck('id')->all());
         $page->through(fn ($row) => $this->summary($row) + [
-                'confirmation_state' => $row->confirmation_state,
+                'confirmation_state' => SupplierBookingAttempt::clientState($row->confirmation_state),
                 'confirmed_at' => $row->confirmed_at,
                 'can_resume_draft' => $row->status === 'draft' && $row->confirmation_state === null,
                 'payment' => $payments[$row->id],

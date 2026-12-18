@@ -401,6 +401,15 @@ final class B2BBookingConfirmationApiTest extends TestCase
         // Scheduled reconciliation checks status without replaying supplier finish.
         $this->assertCount(0, $this->customerMessages());
         $supplier = $this->fakeSupplier(['status' => [self::OK_STATUS]]);
+        $account = DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId);
+        $account->update(['wallet_reserved_cents' => 0]);
+        $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+        $this->withToken($token)->getJson("/api/v1/b2b/bookings/{$bookingId}/status")
+            ->assertOk()->assertJsonPath('confirmation_state', 'processing')->assertJsonPath('payment.status', 'held');
+        $this->assertSame('confirmation_received', $this->attemptState($bookingId));
+        $this->assertSame(['status'], array_column($supplier->calls, 0));
+        $account->update(['wallet_reserved_cents' => 5500]);
+        $this->forbidSupplier();
         $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
         $this->assertSame('confirmed', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
         $this->assertSame(['status'], array_column($supplier->calls, 0));

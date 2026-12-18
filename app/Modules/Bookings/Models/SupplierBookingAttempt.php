@@ -11,6 +11,11 @@ class SupplierBookingAttempt extends RoyalModel
     protected $table = 'rt_supplier_booking_attempts';
     public $timestamps = false;
 
+    public static function clientState(?string $state): ?string
+    {
+        return $state === 'confirmation_received' ? 'processing' : $state;
+    }
+
     protected function casts(): array
     {
         return [

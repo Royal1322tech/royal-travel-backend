@@ -114,6 +114,18 @@ final class RateHawkBookingOrchestratorTest extends TestCase
             DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->update(['state' => 'finish_unknown']);
             $before = DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)->first();
             $this->fakeStatus('ok', $attempt['partner_order_id']);
+            $account = DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId);
+            $account->update(['wallet_reserved_cents' => 0]);
+            try {
+                app(RateHawkBookingOrchestrator::class)->reconcile($bookingId);
+                $this->fail('Expected capture to reject an inconsistent hold.');
+            } catch (\LogicException $error) {
+                $this->assertSame('Wallet reservation/account balance inconsistency.', $error->getMessage());
+            }
+            $this->assertDatabaseHas('rt_supplier_booking_attempts', ['id' => $attempt['attempt_id'], 'state' => 'confirmation_received']);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $bookingId, 'state' => 'held']);
+            $this->assertDatabaseHas('rt_bookings', ['id' => $bookingId, 'status' => 'draft']);
+            $account->update(['wallet_reserved_cents' => $before->wallet_reserved_cents]);
             $this->assertSame('ok', app(RateHawkBookingOrchestrator::class)->reconcile($bookingId)['status']);
             $this->assertSame('ok', app(RateHawkBookingOrchestrator::class)->reconcile($bookingId)['status']);
             $after = DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)->first();

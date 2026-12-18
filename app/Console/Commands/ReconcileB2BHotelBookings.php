@@ -56,7 +56,7 @@ final class ReconcileB2BHotelBookings extends Command
                         )
                         ->whereColumn('a.booking_id', 'b.id')
                         ->where('a.operation', 'ratehawk_hotel_booking')
-                        ->whereIn('a.state', ['processing', 'finish_unknown', 'failure_received'])
+                        ->whereIn('a.state', ['processing', 'finish_unknown', 'confirmation_received', 'failure_received'])
                         ->where('r.reference_kind', 'ratehawk_order_id');
                 })
                 ->select('b.id', 'b.booking_no')
