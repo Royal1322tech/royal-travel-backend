@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1\B2B\Bookings;
 use App\Http\Controllers\Controller;
 use App\Modules\Bookings\Models\SupplierBookingAttempt;
 use App\Services\Hotels\RateHawkBookingOrchestrator;
+use App\Services\Hotels\RateHawkSandboxScenario;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
@@ -72,11 +74,23 @@ final class BookingConfirmationController extends Controller
             abort(409,'OFFLINE_ADMIN_CONFIRMATION_REQUIRED');
         }
         abort_unless(config('services.ratehawk.environment')==='sandbox' && config('services.ratehawk.allow_sandbox_finish')===true,403,'Sandbox confirmation disabled.');
-        $request->validate(['accept_price'=>['required','accepted']]);
+        if ($request->has('certification_scenario')) {
+            abort_unless(RateHawkSandboxScenario::verifiedSandbox()
+                && config('services.ratehawk.certification_scenarios') === true
+                && in_array((string) $request->user()->getAuthIdentifier(), config('services.ratehawk.certification_operator_ids'), true),
+                403, 'Sandbox scenario selection is restricted.');
+        }
+        $request->validate([
+            'accept_price' => ['required', 'accepted'],
+            'partner_order_id' => ['missing'],
+            'certification_scenario' => ['sometimes', 'required', 'string', Rule::enum(RateHawkSandboxScenario::class)],
+        ]);
+        $scenario = $request->enum('certification_scenario', RateHawkSandboxScenario::class);
         $lock=Cache::lock('b2b-confirm:'.$booking,300);
         abort_unless($lock->get(),409,'Confirmation in progress.');
         try {
             $b=$this->booking($request,$booking); $a=$this->attempt($booking);
+            abort_if($a && $scenario && !$scenario->matches((string) $a->request_key), 409, 'Supplier attempt already prepared.');
             if ($b->status==='confirmed' || ($b->status==='failed' && $a?->state==='failed')) return $this->status($request,$booking);
             if ($a && in_array($a->state,['finish_unknown','processing','confirmation_received','failure_received'],true)) {
                 $flow->reconcile($booking); return $this->status($request,$booking);
@@ -115,7 +129,7 @@ final class BookingConfirmationController extends Controller
                 $rooms[(int)$g->room_index]['guests'][]=$guest;
             }
             abort_unless(count($rooms)===(int)$hotel->rooms_count && array_keys($rooms)===range(0,count($rooms)-1),409,'Invalid rooms.');
-            if (!$a) { $flow->prepare($booking); $a=$this->attempt($booking); }
+            if (!$a) { $flow->prepare($booking, $scenario); $a=$this->attempt($booking); }
             if ($a->state==='prepared') { $form=$flow->createForm($booking,$offer->prebook_hash,$request->ip()); }
             else { $stored=DB::table('rt_ratehawk_booking_forms')->where('attempt_id',$a->id)->first(); abort_unless($stored,409,'Manual form recovery required.'); $form=json_decode(Crypt::decryptString($stored->response_encrypted),true,512,JSON_THROW_ON_ERROR); }
             if ($at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
