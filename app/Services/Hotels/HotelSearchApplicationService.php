@@ -189,7 +189,11 @@ final class HotelSearchApplicationService
                 if ($amenities !== [] && !self::matchesAmenities($content, $amenities)) {
                     continue;
                 }
-                $candidate['content'] = $content;
+                // Keep only preview fields while sorting the full result set.
+                $candidate['content'] = array_intersect_key($content, array_flip([
+                    'name', 'address', 'star_rating', 'latitude', 'longitude',
+                ])) + ['images' => [$content['images'][0] ?? null],
+                    'images_ext' => [$content['images_ext'][0] ?? null]];
                 $filtered[] = $candidate;
             }
             if ($unavailable > 0) {
@@ -215,6 +219,7 @@ final class HotelSearchApplicationService
         $pageCandidates = array_slice($candidates, $start, $perPage);
         $hotels = [];
 
+        $localReader = config('etg_content.local_reader');
         foreach ($pageCandidates as $offset => $candidate) {
             if (isset($candidate['offline'])) { $hotels[]=$candidate['offline']; continue; }
             $hotel = $candidate['hotel'];
@@ -229,12 +234,10 @@ final class HotelSearchApplicationService
 
             $content = $candidate['content'];
             $hid = $hotel['hid'] ?? null;
-            // Preserve the previous maximum of five content enrichments per page
-            // when no content-dependent filter or sort was requested.
             $displayLanguage = (string) ($params['language'] ?? 'en');
             // Filtered on the shared English details: show this page's hotels in the requested language.
             $relocalize = $needsContent && isset($contentLanguage) && $contentLanguage !== $displayLanguage;
-            if (((!$needsContent && $offset < 5) || $relocalize) && self::validHid($hid)) {
+            if (((!$needsContent && ($localReader || $offset < 5)) || $relocalize) && self::validHid($hid)) {
                 try {
                     $loaded = $this->content->getHotel($hid, $displayLanguage);
                     $content = is_array($loaded) ? $loaded : $content;
@@ -290,6 +293,7 @@ final class HotelSearchApplicationService
 
     public static function matchesAmenities(array $content, array $selected): bool
     {
+        $localReader = config('etg_content.local_reader');
         $actual = [];
         foreach (($content['amenity_groups'] ?? []) as $group) {
             if (!is_array($group)) {
@@ -297,7 +301,8 @@ final class HotelSearchApplicationService
             }
             foreach (($group['amenities'] ?? []) as $amenity) {
                 if (is_string($amenity)) {
-                    $actual[] = mb_strtolower(trim($amenity));
+                    $value = mb_strtolower(trim($amenity));
+                    $actual[] = $localReader ? str_replace('_', ' ', $value) : $value;
                 }
             }
         }

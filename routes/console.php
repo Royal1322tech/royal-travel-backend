@@ -144,3 +144,11 @@ Artisan::command('offline-deals:deliver {--retry=} {--verified-not-delivered}', 
     $service->pending();
 })->purpose('Deliver new offline deal workflow notifications and settle approved refunds');
 Schedule::command('offline-deals:deliver')->everyMinute()->withoutOverlapping(15);
+
+Artisan::command('hotels:sync-etg-content', function (\App\Services\Hotels\EtgContentSync $sync) {
+    $this->info($sync->run());
+})->purpose('Synchronize scoped ETG static hotel content offline');
+
+if (config('etg_content.enabled') && filled(config('etg_content.cron'))) {
+    Schedule::command('hotels:sync-etg-content')->cron(config('etg_content.cron'))->timezone('UTC');
+}

@@ -4,6 +4,7 @@ namespace App\Services\Hotels;
 
 use App\Services\Suppliers\RateHawk\RateHawkClient;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -16,11 +17,6 @@ class RateHawkHotelContentService
     ) {
     }
 
-    /**
-     * Retrieve static hotel information from RateHawk.
-     *
-     * The result is cached to reduce supplier API requests.
-     */
     public function getHotel(
         int|string $hid,
         string $language = 'en'
@@ -38,6 +34,10 @@ class RateHawkHotelContentService
             throw new InvalidArgumentException(
                 'Unsupported hotel content language.'
             );
+        }
+
+        if (config('etg_content.local_reader')) {
+            return $this->cached($hid, $language) ?? throw new RuntimeException('Hotel content is unavailable locally.');
         }
 
         $cacheKey = $this->cacheKey($hid, $language);
@@ -82,7 +82,7 @@ class RateHawkHotelContentService
     }
 
     /**
-     * Cache-only read of hotel content: NEVER calls RateHawk. Tries the requested
+     * Local read of hotel content: NEVER calls RateHawk. Tries the requested
      * language, then English (coordinates do not depend on the language).
      * Returns null when nothing usable is cached or the input is invalid.
      */
@@ -98,6 +98,17 @@ class RateHawkHotelContentService
             : ['en'];
 
         foreach ($languages as $candidate) {
+            if (config('etg_content.local_reader')) {
+                $stored = DB::table('rt_etg_hotel_content as c')
+                    ->join('rt_supplier_hotels as sh', 'sh.id', '=', 'c.mapping_id')
+                    ->join('rt_suppliers as s', 's.id', '=', 'sh.supplier_id')
+                    ->where('s.code', 'RATEHAWK')->where('sh.external_hotel_id', $hid)
+                    ->where('c.environment', config('services.ratehawk.environment'))
+                    ->where('c.language', $candidate)->value('c.content');
+                if ($stored !== null) {
+                    return json_decode($stored, true, flags: JSON_THROW_ON_ERROR);
+                }
+            }
             $content = Cache::get($this->cacheKey($hid, $candidate));
             if (is_array($content) && $content !== []) {
                 return $content;

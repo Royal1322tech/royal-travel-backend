@@ -9,6 +9,7 @@ use App\Services\Hotels\HotelCatalogService;
 use App\Services\Hotels\RateHawkHotelContentService;
 use App\Services\Hotels\RateHawkSearchService;
 use App\Support\Sleeper;
+use App\Services\Suppliers\RateHawk\RateHawkClient;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Throwable;
@@ -47,6 +48,7 @@ final class WarmHotelArea extends Command
         RateHawkHotelContentService $content,
         HotelCatalogService $catalog,
         Sleeper $sleeper,
+        RateHawkClient $client,
     ): int {
         if (!app()->runningInConsole()) {
             $this->error('hotels:warm-area runs from the command line only.');
@@ -137,7 +139,12 @@ final class WarmHotelArea extends Command
                 }
                 $calls++;
                 try {
-                    $hotel = $content->getHotel($hid, 'en');
+                    $response = $client->post('/api/b2b/v3/hotel/info/', ['hid' => (string) $hid, 'language' => 'en']);
+                    $hotel = $response['data'] ?? null;
+                    if (($response['status'] ?? null) !== 'ok' || !is_array($hotel) || !$hotel) {
+                        throw new \RuntimeException('Empty hotel information.');
+                    }
+                    \Illuminate\Support\Facades\Cache::put("ratehawk:hotel-content:sandbox:en:$hid", $hotel, now()->addDay());
                     $consecutiveFailures = 0;
                 } catch (Throwable $exception) {
                     if (self::isRateLimited($exception)) {
