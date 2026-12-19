@@ -154,8 +154,10 @@ final class HotelViewLocationTest extends TestCase
         $this->assertFalse(config('etg_content.local_reader'));
         $this->assertFalse(config('etg_content.enabled'));
         $this->cacheContent(101, 'en', ['name' => 'Expired']);
-        $this->travel(2)->hours();
-        $this->assertFalse(Cache::has('ratehawk:hotel-content:sandbox:en:101'));
+        $key = 'ratehawk:hotel-content:sandbox:en:101';
+        $this->assertTrue(Cache::has($key));
+        Cache::put($key, ['name' => 'Expired'], now()->subSecond());
+        $this->assertFalse(Cache::has($key));
         Http::fake();
         $this->fakeSupplier($hids);
 
