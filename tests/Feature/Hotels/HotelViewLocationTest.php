@@ -12,6 +12,7 @@ use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -158,6 +159,9 @@ final class HotelViewLocationTest extends TestCase
             106 => ['name' => 'Beyond first five', 'latitude' => 10.0, 'longitude' => 10.0],
             107 => ['name' => 'Beyond first five', 'latitude' => 11.0, 'longitude' => 11.0],
         ];
+        foreach ($this->content as $hid => $hotel) {
+            $this->cacheContent($hid, 'en', $hotel);
+        }
         $this->fakeSupplier($hids);
 
         $hotels = $this->withToken($token)->postJson('/api/v1/b2b/hotels/search', $this->searchBody())
@@ -172,22 +176,25 @@ final class HotelViewLocationTest extends TestCase
             [null, 55.0],                         // latitude out of range -> null, longitude kept
             [25.0, null],                         // longitude out of range -> null
             [null, null],                         // content without coordinates
-            [null, null],                         // card 6: no content is loaded (accepted limitation)
-            [null, null],                         // card 7: same
+            [10.0, 10.0],
+            [11.0, 11.0],
         ], $coords);
 
-        // No extra supplier calls: content is loaded for the first five cards only, as before.
+        // All cards use locally available static content.
         $this->assertSame(1, $this->calls['/api/b2b/v3/search/serp/geo/'] ?? 0);
-        $this->assertSame(5, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0);
+        $this->assertSame(0, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0);
     }
 
-    public function test_search_with_content_filter_still_makes_one_content_call_per_candidate(): void
+    public function test_search_with_content_filter_reads_local_content(): void
     {
         [, $token] = $this->b2bMember();
         $this->content = [
             201 => ['name' => 'Five star', 'star_rating' => 5, 'latitude' => 30.0444, 'longitude' => 31.2357],
             202 => ['name' => 'Three star', 'star_rating' => 3, 'latitude' => 30.1, 'longitude' => 31.3],
         ];
+        foreach ($this->content as $hid => $hotel) {
+            $this->cacheContent($hid, 'en', $hotel);
+        }
         $this->fakeSupplier([201, 202]);
 
         $hotels = $this->withToken($token)->postJson('/api/v1/b2b/hotels/search', $this->searchBody(['filters' => ['stars' => [5]]]))
@@ -195,11 +202,36 @@ final class HotelViewLocationTest extends TestCase
 
         $this->assertCount(1, $hotels);
         $this->assertSame([30.0444, 31.2357], [$hotels[0]['latitude'], $hotels[0]['longitude']]);
-        // Same calls as before this change: one hotel/info per candidate, nothing extra for coordinates.
-        $this->assertSame(2, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0);
+        $this->assertSame(0, $this->calls['/api/b2b/v3/hotel/info/'] ?? 0);
     }
 
     // ---------------------------------------------------------------- rooms
+
+    public function test_search_and_rooms_use_imported_data_after_cache_eviction(): void
+    {
+        [, $token] = $this->b2bMember();
+        $hid = 10700720;
+        config(['etg_content.environment' => 'sandbox', 'etg_content.enabled' => true,
+            'etg_content.key_id' => 'fake', 'etg_content.api_key' => 'fixture', 'etg_content.languages' => 'en',
+            'etg_content.filters' => '{"country":[201]}', 'etg_content.interval_ms' => 1]);
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/content/v1/filter_values' => Http::response(['status' => 'ok', 'data' => [
+                'country' => [['value' => '201']], 'language' => [['value' => 'en']]]]),
+            '*/content/v1/hotel_ids_by_filter/' => Http::response(['status' => 'ok', 'data' => ['hids' => [$hid]]]),
+            '*/content/v1/hotel_content_by_ids/' => Http::response(['status' => 'ok', 'data' => [[
+                'hid' => $hid, 'name' => 'Synced Hotel', 'latitude' => 25.07, 'longitude' => 55.13]]]),
+        ]);
+        $this->artisan('hotels:sync-etg-content')->assertSuccessful();
+        Cache::flush();
+        $this->fakeSupplier([$hid]);
+        $this->withToken($token)->postJson('/api/v1/b2b/hotels/search', $this->searchBody())
+            ->assertOk()->assertJsonPath('data.hotels.0.name', 'Synced Hotel');
+        $this->withToken($token)->postJson("/api/v1/b2b/hotels/$hid/rooms", $this->roomsBody(['language' => 'ar']))
+            ->assertOk()->assertJsonPath('hotel.latitude', 25.07)->assertJsonPath('hotel.longitude', 55.13);
+        Http::assertSentCount(3);
+        $this->assertSame(['/api/b2b/v3/search/serp/geo/' => 1, '/api/b2b/v3/search/hp/' => 1], $this->calls);
+    }
 
     public function test_rooms_response_returns_cached_coordinates_without_any_content_call(): void
     {

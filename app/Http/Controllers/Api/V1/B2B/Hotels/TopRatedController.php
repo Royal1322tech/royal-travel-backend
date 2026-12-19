@@ -54,7 +54,7 @@ class TopRatedController extends Controller
                     continue;
                 }
 
-                $images = $hotel['images'] ?? [];
+                $image = $hotel['images'][0] ?? $hotel['images_ext'][0]['url'] ?? null;
 
                 $hotels[] = [
                     'id' => $hotel['id'] ?? $candidate['id'],
@@ -63,8 +63,8 @@ class TopRatedController extends Controller
                     'stars' => $stars,
                     'address' => $hotel['address'] ?? null,
                     'city' => $hotel['region']['name'] ?? null,
-                    'image_url' => is_array($images) && !empty($images)
-                        ? str_replace('{size}', '640x400', $images[0])
+                    'image_url' => is_string($image) && str_starts_with($image, 'https://')
+                        ? str_replace('{size}', '640x400', $image)
                         : null,
                 ];
             } catch (Throwable $e) {

@@ -145,15 +145,9 @@ final class HotelMapSearchTest extends TestCase
 
     // ---------- P0: catalogue ----------
 
-    public function test_content_fetch_writes_through_to_the_catalogue_without_an_extra_supplier_call(): void
+    public function test_catalogue_projection_keeps_location_and_supplier_identity(): void
     {
-        $this->content[7001] = $this->hotelContent(7001, 'Write Through Hotel', 25.1972, 55.2744);
-        $this->fakeSupplier();
-
-        app(RateHawkHotelContentService::class)->getHotel(7001, 'en');
-        app(RateHawkHotelContentService::class)->getHotel(7001, 'en'); // cached: no second call, no error
-
-        $this->assertSame(['/api/b2b/v3/hotel/info/' => 1], $this->calls);
+        $this->seedCatalogue(7001, 'Write Through Hotel', 25.1972, 55.2744);
         $row = DB::table('rt_hotels as h')->join('rt_supplier_hotels as sh', 'sh.hotel_id', '=', 'h.id')
             ->where('sh.external_hotel_id', '7001')->first();
         $this->assertSame('Write Through Hotel', $row->name_en);

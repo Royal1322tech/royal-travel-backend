@@ -87,6 +87,7 @@ final class BookingHotelNameDocumentsTest extends TestCase
         $this->travel(3)->minutes();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
 
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/content/v1/'));
         $messages = Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage());
         $confirmation = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Travel booking confirmed'));
         $this->assertCount(1, $confirmation);
