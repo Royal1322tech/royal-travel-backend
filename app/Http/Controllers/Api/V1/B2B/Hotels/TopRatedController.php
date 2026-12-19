@@ -54,7 +54,13 @@ class TopRatedController extends Controller
                     continue;
                 }
 
-                $image = $hotel['images'][0] ?? $hotel['images_ext'][0]['url'] ?? null;
+                $image = $hotel['images'][0] ?? null;
+                if (config('etg_content.local_reader')) {
+                    $image ??= $hotel['images_ext'][0]['url'] ?? null;
+                    if (!is_string($image) || !str_starts_with($image, 'https://')) {
+                        $image = null;
+                    }
+                }
 
                 $hotels[] = [
                     'id' => $hotel['id'] ?? $candidate['id'],
@@ -63,7 +69,7 @@ class TopRatedController extends Controller
                     'stars' => $stars,
                     'address' => $hotel['address'] ?? null,
                     'city' => $hotel['region']['name'] ?? null,
-                    'image_url' => is_string($image) && str_starts_with($image, 'https://')
+                    'image_url' => is_string($image)
                         ? str_replace('{size}', '640x400', $image)
                         : null,
                 ];

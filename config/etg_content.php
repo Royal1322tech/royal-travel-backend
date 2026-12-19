@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'local_reader' => env('ETG_CONTENT_LOCAL_READER_ENABLED', false),
     'enabled' => env('ETG_CONTENT_ENABLED', false),
     'environment' => env('ETG_CONTENT_ENV'),
     'key_id' => env('ETG_CONTENT_KEY_ID'),

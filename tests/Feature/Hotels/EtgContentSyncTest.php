@@ -26,7 +26,7 @@ final class EtgContentSyncTest extends TestCase
         parent::setUp();
         $this->assertSame('royal_test', DB::connection()->getDatabaseName());
         Http::preventStrayRequests();
-        config(['services.ratehawk.environment' => 'production', 'etg_content.environment' => 'production',
+        config(['etg_content.local_reader' => true, 'services.ratehawk.environment' => 'production', 'etg_content.environment' => 'production',
             'etg_content.enabled' => true, 'etg_content.key_id' => 'fake', 'etg_content.api_key' => 'fixture',
             'etg_content.filters' => '{"country":[201]}', 'etg_content.languages' => 'en,ar',
             'etg_content.interval_ms' => 1, 'etg_content.batch_size' => 2]);

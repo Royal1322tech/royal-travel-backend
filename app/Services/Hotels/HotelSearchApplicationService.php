@@ -219,6 +219,7 @@ final class HotelSearchApplicationService
         $pageCandidates = array_slice($candidates, $start, $perPage);
         $hotels = [];
 
+        $localReader = config('etg_content.local_reader');
         foreach ($pageCandidates as $offset => $candidate) {
             if (isset($candidate['offline'])) { $hotels[]=$candidate['offline']; continue; }
             $hotel = $candidate['hotel'];
@@ -236,7 +237,7 @@ final class HotelSearchApplicationService
             $displayLanguage = (string) ($params['language'] ?? 'en');
             // Filtered on the shared English details: show this page's hotels in the requested language.
             $relocalize = $needsContent && isset($contentLanguage) && $contentLanguage !== $displayLanguage;
-            if ((!$needsContent || $relocalize) && self::validHid($hid)) {
+            if (((!$needsContent && ($localReader || $offset < 5)) || $relocalize) && self::validHid($hid)) {
                 try {
                     $loaded = $this->content->getHotel($hid, $displayLanguage);
                     $content = is_array($loaded) ? $loaded : $content;
@@ -292,6 +293,7 @@ final class HotelSearchApplicationService
 
     public static function matchesAmenities(array $content, array $selected): bool
     {
+        $localReader = config('etg_content.local_reader');
         $actual = [];
         foreach (($content['amenity_groups'] ?? []) as $group) {
             if (!is_array($group)) {
@@ -299,7 +301,8 @@ final class HotelSearchApplicationService
             }
             foreach (($group['amenities'] ?? []) as $amenity) {
                 if (is_string($amenity)) {
-                    $actual[] = str_replace('_', ' ', mb_strtolower(trim($amenity)));
+                    $value = mb_strtolower(trim($amenity));
+                    $actual[] = $localReader ? str_replace('_', ' ', $value) : $value;
                 }
             }
         }
