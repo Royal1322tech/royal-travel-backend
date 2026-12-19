@@ -19,7 +19,7 @@ final class RateHawkBookingService
 
     public function createForm(string $partnerOrderId, string $prebookHash, string $userIp): array
     {
-        self::assertUuid($partnerOrderId);
+        RateHawkSandboxScenario::assertOrderId($partnerOrderId);
         if (!preg_match('/^p-\S{1,254}$/D', $prebookHash)) {
             throw new InvalidArgumentException('Invalid prebook hash.');
         }
@@ -145,7 +145,7 @@ final class RateHawkBookingService
         ?string $hotelComment = null,
         ?string $resaleAmount = null,
     ): array {
-        self::assertUuid($partnerOrderId);
+        RateHawkSandboxScenario::assertOrderId($partnerOrderId);
         if (($bookingForm['partner_order_id'] ?? null) !== $partnerOrderId) {
             throw new InvalidArgumentException('Booking form does not match partner order ID.');
         }
@@ -234,7 +234,7 @@ final class RateHawkBookingService
     /** One status check only. Polling and deadlines belong to the orchestrator. */
     public function checkStatus(string $partnerOrderId): array
     {
-        self::assertUuid($partnerOrderId);
+        RateHawkSandboxScenario::assertOrderId($partnerOrderId);
         $response = $this->client->post('/api/b2b/v3/hotel/order/booking/finish/status/', [
             'partner_order_id' => $partnerOrderId,
         ], 30);
@@ -258,13 +258,6 @@ final class RateHawkBookingService
     {
         $error = $response['error'] ?? null;
         return is_string($error) && preg_match('/^[a-z0-9_]{1,120}$/D', $error) ? $error : 'unknown';
-    }
-
-    private static function assertUuid(string $id): void
-    {
-        if (!preg_match('/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iD', $id)) {
-            throw new InvalidArgumentException('Invalid partner order ID UUID.');
-        }
     }
 
     private static function validAmount(mixed $amount): bool
