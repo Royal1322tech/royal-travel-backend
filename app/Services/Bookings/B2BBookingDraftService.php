@@ -70,14 +70,11 @@ final class B2BBookingDraftService
             ]);
         }
 
-        $currency = strtoupper(trim((string) $price['currency']));
-        if (!preg_match('/^[A-Z]{3}$/D', $currency)) {
-            throw new HttpException(409, 'Invalid review currency.');
-        }
-        $total = (string) $price['selling_price'];
-        if (!is_numeric($total) || (float) $total <= 0 || (float) $total > 999999999) {
-            throw new HttpException(409, 'Invalid review price.');
-        }
+        $checkout = BookingCheckoutQuote::fromReview($price, $review['settlement'] ?? null);
+        // All existing booking, supplier, cancellation and wallet amounts remain USD.
+        $currency = 'USD';
+        $total = $checkout['selling_price_usd'];
+        $purchase = $checkout['agency_purchase_price_usd'];
         $offerRef = $review['rate']['book_hash']
             ?? $review['rate']['supplier']['book_hash']
             ?? null;
@@ -85,14 +82,12 @@ final class B2BBookingDraftService
             throw new HttpException(409, 'Invalid supplier offer reference.');
         }
 
-        abort_unless($currency === 'USD', 409, 'Confirmation currently requires USD.');
         abort_unless(is_string($offerRef) && str_starts_with($offerRef, 'p-') && is_string($review['hotelpage_book_hash'] ?? null) && str_starts_with($review['hotelpage_book_hash'], 'h-') && isset($review['prebook_verified_at'], $review['hid']), 409, 'Prebook again.');
         $verifiedAt = \Illuminate\Support\Carbon::parse($review['prebook_verified_at']);
         abort_if($verifiedAt->isFuture() || $verifiedAt->lte(now()->subMinutes(10)), 410, 'Prebook expired.');
         $resolved = app(\App\Services\Hotels\RateHawkPriceResolver::class)->resolve(app(\App\Services\Hotels\RateHawkRateNormalizer::class)->normalize($review['rate']));
         abort_unless(($resolved['pricing_verified'] ?? false) === true && ($resolved['currency'] ?? null) === 'USD' && ($resolved['payment_type'] ?? null) === 'deposit', 409, 'Supplier price unavailable.');
         $cost = (string) $resolved['amount'];
-        $purchase = (string) ($price['agency_purchase_price'] ?? '');
         foreach ([$cost, $purchase, $total] as $amount) {
             abort_unless(preg_match('/^\d+(?:\.\d{1,2})?$/D', $amount) && bccomp($amount, '0', 2) > 0, 409, 'Invalid price.');
         }
@@ -123,7 +118,7 @@ final class B2BBookingDraftService
             ...($payLater ? ['payment_mode' => 'pay_later'] : []),
         ], JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($userId, $companyId, $data, $scope, $keyHash, $requestHash, $search, $price, $currency, $total, $offerRef, $rooms, $cost, $purchase, $supplierId, $review, $verifiedAt, $payLater) {
+        return DB::transaction(function () use ($userId, $companyId, $data, $scope, $keyHash, $requestHash, $search, $currency, $total, $offerRef, $rooms, $cost, $purchase, $supplierId, $review, $verifiedAt, $payLater, $checkout) {
             // A unique (scope, key_hash) constraint arbitrates concurrent identical requests.
             DB::table('rt_idempotency_keys')->insertOrIgnore([
                 'id' => (string) Str::uuid(),
@@ -236,6 +231,9 @@ final class B2BBookingDraftService
                 'discount_amount' => 0, 'fee_amount' => 0, 'tax_amount' => 0,
                 'customer_total' => $total, 'created_at' => $now,
             ]);
+            if ($checkout['snapshot'] !== null) {
+                BookingCheckoutQuote::store($bookingId, $checkout['snapshot']);
+            }
             if ($payLater) {
                 app(\App\Services\Bookings\Deferred\DeferredPayments::class)
                     ->accept($bookingId, $userId, 'ratehawk', RoyalCancellationPolicy::extract($review['rate']));
@@ -249,6 +247,9 @@ final class B2BBookingDraftService
                 'payment_collected' => false, 'supplier_booking_created' => false,
                 'payment' => app(\App\Services\Bookings\Deferred\DeferredPayments::class)->project($bookingId, $userId),
             ];
+            if ($checkout['snapshot'] !== null) {
+                $response['checkout'] = BookingCheckoutQuote::publicData((object) $checkout['snapshot']);
+            }
             DB::table('rt_idempotency_keys')->where('id', $idem->id)->update([
                 'state' => 'completed', 'response_code' => 201,
                 'response_body' => json_encode($response, JSON_THROW_ON_ERROR),

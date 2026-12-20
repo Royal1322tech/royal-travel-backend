@@ -3,6 +3,7 @@ namespace App\Http\Controllers\Api\V1\B2B\Bookings;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Bookings\Models\SupplierBookingAttempt;
+use App\Services\Bookings\BookingCheckoutQuote;
 use App\Services\Hotels\RateHawkBookingOrchestrator;
 use App\Services\Hotels\RateHawkSandboxScenario;
 use Illuminate\Validation\Rule;
@@ -64,7 +65,11 @@ final class BookingConfirmationController extends Controller
             return response()->json($offline->status($booking))->header('Cache-Control','no-store');
         }
         $a=$this->attempt($booking);
-        return response()->json(['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>SupplierBookingAttempt::clientState($a->state ?? null),'confirmed_at'=>$b->confirmed_at,'payment'=>$this->payment($request,$booking)])->header('Cache-Control','no-store');
+        $data = ['booking_id'=>$booking,'status'=>$b->status,'confirmation_state'=>SupplierBookingAttempt::clientState($a->state ?? null),'confirmed_at'=>$b->confirmed_at,'payment'=>$this->payment($request,$booking)];
+        if ($checkout = BookingCheckoutQuote::find($booking)) {
+            $data['checkout'] = BookingCheckoutQuote::publicData($checkout);
+        }
+        return response()->json($data)->header('Cache-Control','no-store');
     }
     public function confirm(Request $request, string $booking, RateHawkBookingOrchestrator $flow)
     {
@@ -112,6 +117,11 @@ final class BookingConfirmationController extends Controller
                 abort_unless(bccomp($walletPrice, $price->customer_total, 6) === 0, 409, 'Invalid selling price.');
             }
             abort_unless(bccomp($walletPrice, $b->approved_total, 6) === 0, 409, 'Invalid wallet price.');
+            if ($checkout = BookingCheckoutQuote::find($booking)) {
+                abort_unless(bccomp((string) $checkout->wallet_amount_minor, bcmul($walletPrice, '100', 0), 0) === 0
+                    && bccomp(bcdiv((string) $checkout->wallet_amount_minor, '100', 2), $walletPrice, 6) === 0,
+                    409, 'Checkout quote no longer matches the approved wallet price.');
+            }
             $at=\Illuminate\Support\Carbon::parse($offer->prebook_verified_at);
             if ($at->isFuture() || $at->lte(now()->subMinutes(10))) { $this->expire($flow,$booking); }
             abort_unless(DB::table('rt_suppliers')->where('id',$b->supplier_id)->where('code','RATEHAWK')->where('adapter_code','RATEHAWK')->where('status','active')->exists(),409,'Supplier unavailable.');
