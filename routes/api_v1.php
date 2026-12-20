@@ -460,3 +460,12 @@ Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
     require __DIR__.'/bank_topup_api.php';
 
 require __DIR__.'/offline.php';
+
+Route::prefix('b2b')->middleware(['auth:sanctum', 'b2b.api.permission:bookings.view', 'throttle:30,1,b2b-amendments:'])->group(function () {
+    $controller = \App\Http\Controllers\Api\V1\B2B\Bookings\BookingAmendmentController::class;
+    Route::get('/amendments', [$controller, 'index']);
+    Route::get('/bookings/{booking}/amendments', [$controller, 'index'])->whereUuid('booking');
+    Route::post('/bookings/{booking}/amendments', [$controller, 'store'])->whereUuid('booking');
+    Route::get('/amendments/{amendment}', [$controller, 'show'])->whereUuid('amendment');
+    Route::post('/amendments/{amendment}/actions', [$controller, 'action'])->whereUuid('amendment');
+});

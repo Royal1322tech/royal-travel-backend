@@ -152,3 +152,9 @@ Artisan::command('hotels:sync-etg-content', function (\App\Services\Hotels\EtgCo
 if (config('etg_content.enabled') && filled(config('etg_content.cron'))) {
     Schedule::command('hotels:sync-etg-content')->cron(config('etg_content.cron'))->timezone('UTC');
 }
+
+Schedule::call(function () {
+    if (config('booking_amendments.enabled')) {
+        app(\App\Services\Bookings\BookingAmendments::class)->expire();
+    }
+})->name('booking-amendments-expire')->everyMinute()->withoutOverlapping();

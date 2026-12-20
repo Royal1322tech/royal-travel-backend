@@ -17,6 +17,7 @@
             ['Offline Bookings', 'admin.offline-bookings.index', 'bookings.view', 'offline-bookings', 'calendar'],
             ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],
             ['Support Tickets', 'admin.support.index', 'bookings.view', 'support-tickets', 'headset'],
+            ...(config('booking_amendments.enabled') ? [['Booking Amendments', 'admin.amendments.index', 'bookings.view', 'amendments', 'calendar']] : []),
 
             ['Hotel Search', 'admin.hotels.index', 'hotels.view', 'hotels', 'hotel'],
 
