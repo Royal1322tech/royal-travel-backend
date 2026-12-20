@@ -118,4 +118,27 @@ final class BookingAmendmentTest extends TestCase
         $this->get($url)->assertOk()->assertSee('Manual proposal');
         $this->post($url, ['action' => 'completed'])->assertSessionHasErrors('action');
     }
+
+    public function test_creation_validation_history_messages_and_cancellation(): void
+    {
+        [$company, $user, $token, $booking] = $this->fixture();
+        DB::table('rt_bookings')->where('id', $booking)->update(['status' => 'draft']);
+        $this->open($token, $booking)->assertConflict();
+        DB::table('rt_bookings')->where('id', $booking)->update(['status' => 'confirmed']);
+        $id = $this->open($token, $booking)->assertCreated()->json('id');
+        [, $outsider] = $this->member($this->company());
+        $this->action($outsider, $id, ['action' => 'message', 'message' => 'hello'])->assertNotFound();
+        $this->action($token, $id, ['action' => 'message', 'message' => 'Please confirm availability'])->assertOk();
+        $this->action($token, $id, ['action' => 'message'])->assertUnprocessable();
+        $this->action($token, $id, ['action' => 'completed'])->assertUnprocessable();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson("/api/v1/b2b/amendments/$id")->assertOk()
+            ->assertJsonPath('history.data.0.message', 'Please confirm availability');
+        $this->action($token, $id, ['action' => 'cancel'])->assertOk()->assertJsonPath('status', 'cancelled');
+        $this->action($token, $id, ['action' => 'message', 'message' => 'late'])->assertConflict();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->withHeader('Idempotency-Key', 'amendment-key-123456')
+            ->postJson("/api/v1/b2b/bookings/$booking/amendments", ['requested_changes' => 'Different request'])->assertConflict();
+        $this->open($token, $booking, 'amendment-other-123456')->assertCreated();
+    }
 }
