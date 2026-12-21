@@ -158,6 +158,48 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame(0, DB::table('rt_bookings')->where('company_id', $companyId)->count());
     }
 
+    public static function checkoutCurrencies(): array
+    {
+        return [['USD', '1'], ['EGP', '50.123456789012'], ['SAR', '3.75']];
+    }
+
+    #[DataProvider('checkoutCurrencies')]
+    public function test_checkout_quote_preserves_display_currency_and_usd_settlement(string $currency, string $rate): void
+    {
+        $companyId = $this->company(50000);
+        [$user, $token] = $this->member($companyId);
+        $this->supplierId();
+        $this->forbidSupplier();
+        $display = \App\Services\Pricing\HotelCurrencyQuoteService::convertAtRate(self::SELLING, $rate);
+        $purchase = \App\Services\Pricing\HotelCurrencyQuoteService::convertAtRate(self::PURCHASE, $rate);
+        $review = $this->review($user, $companyId, [
+            'price' => ['verified' => true, 'currency' => $currency, 'selling_price' => $display, 'agency_purchase_price' => $purchase],
+            'settlement' => ['currency' => 'USD', 'selling_price' => self::SELLING, 'agency_purchase_price' => self::PURCHASE, 'exchange_rate' => $rate],
+        ]);
+        $checkout = ['currency' => $currency, 'amount' => $display, 'amount_minor' => (int) bcmul($display, '100', 0), 'wallet_currency' => 'USD', 'wallet_amount_minor' => 5500];
+        $draft = $this->withToken($token)->withHeader('Idempotency-Key', 'checkout-'.Str::random(20))
+            ->postJson('/api/v1/b2b/bookings/draft', $this->draftBody($review))->assertCreated()
+            ->assertJson(['checkout' => $checkout, 'currency' => 'USD', 'customer_total' => self::SELLING]);
+        $booking = $draft->json('booking_id');
+        $this->assertDeferredConstraintsHold();
+        $this->assertDatabaseHas('rt_booking_checkout_quotes', ['booking_id' => $booking, 'currency' => $currency, 'wallet_amount_minor' => 5500]);
+        $this->withToken($token)->getJson("/api/v1/b2b/bookings/$booking")->assertOk()->assertJsonPath('data.checkout', $checkout);
+        $this->withToken($token)->getJson("/api/v1/b2b/bookings/$booking/status")->assertOk()->assertJsonPath('checkout', $checkout);
+
+        config(['bank_topup.enabled' => true]);
+        $bank = DB::table('rt_bank_accounts')->insertGetId(['bank_name' => 'Synthetic', 'account_name' => 'Synthetic', 'account_number' => 'TEST', 'iban' => 'TEST', 'currency' => $currency, 'is_active' => true]);
+        $transfer = app(\App\Services\Finance\BankTopupService::class)->instructions($companyId, $user->id, [
+            'bank_account_id' => $bank, 'booking_id' => $booking, 'currency' => $currency,
+            'amount_cents' => $checkout['amount_minor'], 'request_key' => 'checkout-transfer',
+        ]);
+        $this->assertSame(5500, (int) $transfer->wallet_credit_cents);
+        $this->assertSame(0, bccomp($rate, $transfer->exchange_rate, 12));
+
+        $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [self::FINISH_OK], 'status' => [self::OK_STATUS]]);
+        $this->confirm($token, $booking)->assertOk()->assertJsonPath('checkout', $checkout)->assertJsonPath('payment.currency', 'USD');
+        $this->assertSame(44500, (int) $this->wallet($companyId)->wallet_cents);
+    }
+
     // ------------------------------------------------------- confirmation
 
     public function test_confirm_full_success_reserves_and_captures_the_selling_price_once(): void

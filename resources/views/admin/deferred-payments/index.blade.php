@@ -432,7 +432,7 @@
         <div class="dp-alert" role="alert">
             <span class="dp-alert-icon" aria-hidden="true">!</span>
             <div>
-                <strong>Operations recipient not configured</strong>
+                <strong>Operations recipient is not configured</strong>
                 <div>
                     Alerts are stored but not sent.
                     Configure ROYAL_BOOKING_EMAIL.
@@ -461,11 +461,10 @@
     <div class="dp-cards">
 
         <div class="dp-card" style="--accent:#2563eb">
-            <div class="dp-card-label">Outstanding Payments</div>
+            <div class="dp-card-label">Unpaid exposure</div>
 
             <div class="dp-card-value">
-                <span class="dp-currency">USD</span>
-                {{ number_format($summary['payable']->minor / 100, 2) }}
+                USD {{ number_format($summary['payable']->minor / 100, 2) }}
             </div>
 
             <span class="dp-badge dp-info">

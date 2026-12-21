@@ -181,14 +181,14 @@
     <td data-label="Name"><span class="offline-property-name">{{ $p->name_en }}</span></td>
     <td data-label="Kind"><span class="offline-kind">{{ ucfirst($p->kind) }}</span></td>
     <td data-label="Publication"><span class="offline-badge {{ $p->published ? 'offline-badge-published' : 'offline-badge-unpublished' }}">{{ $p->published ? 'Published' : 'Unpublished' }}</span></td>
-    <td data-label="Action"><a class="offline-link" href="{{ route('admin.offline.index',['property'=>$p->id]) }}" aria-label="{{ ($canManage ? 'Manage ' : 'View ') . $p->name_en }}">{{ $canManage ? 'Manage property' : 'View property' }}</a></td>
+    <td data-label="Action"><a class="offline-link" href="{{ route('admin.offline.index',['property'=>$p->id]) }}" aria-label="{{ ($canManage ? 'Manage ' : 'View ') . $p->name_en }}">{{ $canManage ? 'Edit / Manage' : 'View' }} {{ $p->name_en }}</a></td>
 </tr>
 @endforeach
 </tbody></table></div>@endif
 </section>
 @if($selectedProperty)
 <section class="offline-card offline-manage">
-    <h2>{{ $selectedProperty->name }}</h2>
+    <h2>Managing: {{ $selectedProperty->name }}</h2>
     <p class="offline-help">Property management</p>
     <nav class="offline-links" aria-label="Property setup">
         @if($canManage)<a class="offline-link" href="#property-form">Property details</a>@endif
