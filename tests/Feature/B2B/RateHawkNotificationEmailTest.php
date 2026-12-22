@@ -55,7 +55,7 @@ final class RateHawkNotificationEmailTest extends TestCase
         $confirmation = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Travel booking confirmed'));
         $this->assertCount(1, $confirmation);
         $this->assertSame(self::CONTACT, $confirmation->first()->getTo()[0]->getAddress());
-        $this->assertCount(2, $confirmation->first()->getAttachments(), 'invoice and voucher still attached');
+        $this->assertCount(3, $confirmation->first()->getAttachments(), 'invoice and voucher still attached');
         foreach ($messages as $message) {
             $this->assertNotSame(self::NOTIFY, $message->getTo()[0]->getAddress(), 'Royal never emails the RateHawk mailbox');
         }

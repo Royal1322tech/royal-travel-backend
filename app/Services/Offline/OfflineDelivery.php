@@ -5,6 +5,7 @@ namespace App\Services\Offline;
 use App\Modules\Bookings\Models\Booking;
 use App\Services\Bookings\B2BConfirmationInvoice;
 use App\Services\Bookings\BookingCompanyName;
+use App\Services\Bookings\RoyalDocumentLogo;
 use App\Services\Bookings\Deferred\DeferredPayments;
 use App\Services\Notifications\B2BNotificationService;
 use Illuminate\Support\Carbon;
@@ -92,6 +93,7 @@ final class OfflineDelivery
                     $body = view('emails.cancellation-status', compact('fields', 'label'))->render();
                     Mail::html($body, function ($m) use ($recipient, $booking, &$transport) {
                         $m->to($recipient)->subject('Royal Vacation | Cancellation outcome | '.$booking->booking_no);
+                        RoyalDocumentLogo::embed($m);
                         $transport = true;
                     });
                 }

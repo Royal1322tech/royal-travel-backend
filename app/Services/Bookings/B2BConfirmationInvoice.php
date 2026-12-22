@@ -106,7 +106,9 @@ final class B2BConfirmationInvoice
             $date = e(\Illuminate\Support\Carbon::parse($data['issued_at'])->toDateString());
             // Same computed value as the attached voucher PDF, so the two cannot disagree.
             $cancellation = e($voucherData['cancellation']['message'] ?? 'Contact Royal Vacation to verify cancellation terms.');
+            $logoCid = RoyalDocumentLogo::CID;
             $body = <<<HTML
+            <img src="cid:{$logoCid}" width="132" height="88" alt="Royal Vacation">
             <h1>Royal Travel · Booking confirmed</h1>
             <p>Your hotel booking <strong>{$booking}</strong> is confirmed.</p>
             <p>Cancellation: {$cancellation}</p>
@@ -124,6 +126,7 @@ final class B2BConfirmationInvoice
                     ->subject('Royal Travel booking confirmed - ' . $data['booking_no'])
                     ->attachData($pdf, $filename, ['mime' => 'application/pdf'])
                     ->attachData($voucherPdf, $voucherFilename, ['mime' => 'application/pdf']);
+                RoyalDocumentLogo::embed($message);
                 $transportStarted = true;
             });
 

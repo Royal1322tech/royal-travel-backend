@@ -231,8 +231,11 @@ final class CancellationActivity
             [$subject, $body, $html] = in_array($row->event, ['admin_action_required', 'admin_action_reminder'], true)
                 ? $this->internalMessage($row, $details)
                 : $this->customerMessage($row, $details);
-            $send = function ($message) use ($recipient, $subject, &$attempted): void {
+            $send = function ($message) use ($recipient, $subject, $html, &$attempted): void {
                 $message->to($recipient)->subject($subject);
+                if ($html) {
+                    RoyalDocumentLogo::embed($message);
+                }
                 $attempted = true;
             };
             $result = $html ? Mail::html($body, $send) : Mail::raw($body, $send);

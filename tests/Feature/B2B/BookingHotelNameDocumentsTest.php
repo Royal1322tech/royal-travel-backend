@@ -95,7 +95,7 @@ final class BookingHotelNameDocumentsTest extends TestCase
         $messages = Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage());
         $confirmation = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Travel booking confirmed'));
         $this->assertCount(1, $confirmation);
-        $this->assertCount(2, $confirmation->first()->getAttachments(), 'invoice and voucher PDFs attached');
+        $this->assertCount(3, $confirmation->first()->getAttachments(), 'invoice and voucher PDFs attached');
         $cancelled = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Vacation | Booking cancelled |'));
         $this->assertCount(1, $cancelled);
         if ($afterConfirm === null) {

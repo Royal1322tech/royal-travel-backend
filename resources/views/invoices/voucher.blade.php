@@ -1,8 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Booking voucher</title>
 <style>@page{margin:35px}body{font-family:DejaVu Sans,sans-serif;font-size:12px;color:#182b45}h2{font-size:19px}table{width:100%;border-collapse:collapse}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left;overflow-wrap:break-word}tr{page-break-inside:avoid}thead{display:table-header-group}</style></head><body>
-{{-- The bundled Royal logo contains JPEG bytes despite its .webp filename. --}}
-@php($royalLogo = base64_encode(file_get_contents(public_path('images/branding/royal-logo.webp'))))
-<img src="data:image/jpeg;base64,{{ $royalLogo }}" width="132" height="88" alt="Royal Vacation">
+<img src="{{ \App\Services\Bookings\RoyalDocumentLogo::dataUri() }}" width="132" height="88" alt="Royal Vacation">
 <h2>Hotel booking voucher</h2>
 <table>
 @foreach([

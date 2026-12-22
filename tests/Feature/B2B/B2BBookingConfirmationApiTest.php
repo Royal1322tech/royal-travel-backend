@@ -248,42 +248,50 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $company = $this->company();
         [$user, $token] = $this->member($company);
         $booking = $this->createDraft($user, $token, $company);
-        if ($extension !== 'jpg' && !function_exists('imagecreatefrompng')) {
-            $this->markTestSkipped('PNG/WebP PDF rendering requires GD in the isolated PHP image.');
-        }
         $png = file_get_contents(base_path('tests/Fixtures/company-logo.' . $extension));
         $paths = [];
         app(\App\Modules\Identity\Services\RegistrationDocuments::class)->store($company, $user->id, [
             'company_logo' => \Illuminate\Http\UploadedFile::fake()->createWithContent('logo.' . $extension, $png),
         ], $paths);
         $brand = app(\App\Services\Bookings\BookingDocumentBranding::class);
-        $this->assertSame('data:' . $mime . ';base64,' . base64_encode($png), $brand->resolve($booking)['logo_data_uri']);
+        $logo = file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg'));
+        $royalUri = 'data:image/jpeg;base64,' . base64_encode($logo);
+        $this->assertSame($royalUri, $brand->resolve($booking)['logo_data_uri']);
+        $this->assertSame($png, \Illuminate\Support\Facades\Storage::disk('local')->get($paths[0]));
         $foreign = $this->company();
         [$other, $otherToken] = $this->member($foreign);
         $otherBooking = $this->createDraft($other, $otherToken, $foreign);
-        $this->assertNull($brand->resolve($otherBooking)['logo_data_uri']);
+        $this->assertSame($royalUri, $brand->resolve($otherBooking)['logo_data_uri']);
         Cache::put('ratehawk:hotel-content:sandbox:en:123456', ['name' => 'Verified Hotel', 'address' => 'Dubai, UAE'], 60);
         $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [self::FINISH_OK], 'status' => [self::OK_STATUS]]);
         $this->confirm($token, $booking)->assertOk();
-        $attachments = $this->customerMessages()->first()->getOriginalMessage()->getAttachments();
-        $this->assertCount(2, $attachments);
+        $message = $this->customerMessages()->first()->getOriginalMessage();
+        $attachments = $message->getAttachments();
+        $this->assertCount(3, $attachments);
+        foreach (array_slice($attachments, 0, 2) as $attachment) {
+            $this->assertStringContainsString($logo, $attachment->getBody());
+        }
+        $this->assertSame('inline', $attachments[2]->getDisposition());
+        $this->assertSame($logo, $attachments[2]->getBody());
+        $this->assertStringContainsString('cid:' . $attachments[2]->getContentId(), $message->getHtmlBody());
         $voucher = $this->withToken($token)->getJson("/api/v1/b2b/bookings/$booking/voucher")->assertOk()
             ->assertJsonPath('data.hotel_name', 'Verified Hotel')->assertJsonPath('data.hotel_address', 'Dubai, UAE')
             ->assertJsonMissingPath('data.total')->assertJsonMissingPath('data.cancellation.supplier_deadline')->json('data');
         $this->assertSame(['company_name', 'logo_available'], array_keys($voucher['branding']));
         $this->assertTrue($voucher['branding']['logo_available']);
         $html = view('invoices.voucher', ['invoice' => $voucher, 'branding' => $brand->resolve($booking)])->render();
-        $royalLogo = base64_encode(file_get_contents(public_path('images/branding/royal-logo.webp')));
-        $this->assertStringContainsString('data:image/jpeg;base64,' . $royalLogo, $html);
+        $this->assertStringContainsString($royalUri, $html);
+        $this->assertStringContainsString('width="132" height="88"', $html);
         $this->assertStringNotContainsString(base64_encode($png), $html);
         $this->assertStringContainsString(e($voucher['company_name']), $html);
         $this->assertSame('Voucher-' . $voucher['booking_no'] . '.pdf', $attachments[1]->getFilename());
         $download = $this->get("/api/v1/b2b/bookings/$booking/voucher/download")->assertOk();
         $this->assertStringStartsWith('%PDF-', $download->getContent());
+        $this->assertStringContainsString($logo, $download->getContent());
         $this->app['auth']->forgetGuards();
         $this->withToken($otherToken)->get("/api/v1/b2b/bookings/$booking/voucher/download")->assertNotFound();
         \Illuminate\Support\Facades\Storage::disk('local')->put($paths[0], '<svg onload="bad()"></svg>');
-        $this->assertNull($brand->resolve($booking)['logo_data_uri']);
+        $this->assertSame($royalUri, $brand->resolve($booking)['logo_data_uri']);
         $this->assertNotNull($brand->resolve($booking)['company_name']);
         $pdf = app(\App\Services\Bookings\BookingInvoicePdfService::class)->renderDocument('invoices.voucher', $voucher);
         $this->assertStringStartsWith('%PDF-', $pdf);
@@ -306,7 +314,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         app(\App\Services\Bookings\B2BConfirmationInvoice::class)->deliver($booking);
         app(\App\Services\Bookings\B2BConfirmationInvoice::class)->deliver($booking);
         $this->assertCount(1, $this->customerMessages());
-        $this->assertCount(2, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
+        $this->assertCount(3, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
     }
 
     public function test_customer_mail_attaches_the_existing_invoice_and_does_not_send_twice(): void
@@ -341,7 +349,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame('agent@example.com', $message->getTo()[0]->getAddress());
         $this->assertStringContainsString('USD 55.00', $message->getHtmlBody());
         $this->assertStringNotContainsString('46.20', $message->getHtmlBody());
-        $this->assertCount(2, $message->getAttachments());
+        $this->assertCount(3, $message->getAttachments());
         $attachment = $message->getAttachments()[0];
         $this->assertSame('Invoice-' . $data['invoice_no'] . '.pdf', $attachment->getFilename());
         $this->assertSame('application/pdf', $attachment->getMediaType() . '/' . $attachment->getMediaSubtype());
@@ -456,7 +464,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $this->assertSame('confirmed', DB::table('rt_bookings')->where('id', $bookingId)->value('status'));
         $this->assertSame(['status'], array_column($supplier->calls, 0));
         $this->assertCount(1, $this->customerMessages());
-        $this->assertCount(2, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
+        $this->assertCount(3, $this->customerMessages()->first()->getOriginalMessage()->getAttachments());
         $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
         $this->assertCount(1, $this->customerMessages());
         $this->assertSame(50000 - 5500, (int) $this->wallet($companyId)->wallet_cents);
