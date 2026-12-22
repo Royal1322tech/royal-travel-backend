@@ -12,7 +12,7 @@ final class BookingController extends Controller
     public function submit(Request $r, OfflineBooking $service)
     {
         $d = $r->validate(['quote_token' => 'required|uuid', 'accepted_total_minor' => 'required|integer|min:1', 'accepted_policy_version' => 'required|integer|min:1',
-            'payment_mode' => 'sometimes|string|in:pay_now,pay_later',
+            'payment_mode' => 'sometimes|string|in:pay_now,pay_later,bank_transfer',
             'customer_id' => 'required_without:customer|nullable|uuid|prohibits:customer', 'customer' => 'required_without:customer_id|nullable|array|prohibits:customer_id',
             'customer.first_name' => 'required_with:customer|string|max:100', 'customer.last_name' => 'required_with:customer|string|max:100',
             'customer.email' => 'nullable|email|max:254', 'customer.phone' => 'nullable|string|max:35',

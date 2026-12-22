@@ -42,15 +42,16 @@ final class OfflineBooking
 
     public function submit(string $company, int $user, array $data, string $key): array
     {
-        // Omitted and explicit pay_now are the same legacy request; only pay_later is part of the hash.
+        // Omitted and explicit pay_now are the same legacy request; pay_later and bank_transfer remain distinct in the hash.
         $payLater = ($data['payment_mode'] ?? 'pay_now') === 'pay_later';
-        if (! $payLater) {
+        $bankTransfer = ($data['payment_mode'] ?? 'pay_now') === 'bank_transfer';
+        if (! $payLater && ! $bankTransfer) {
             unset($data['payment_mode']);
         }
         $data = $this->canonical($data);
         $hash = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($company, $user, $data, $key, $hash, $payLater) {
+        return DB::transaction(function () use ($company, $user, $data, $key, $hash, $payLater, $bankTransfer) {
             DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['offline-submit:'.$company.':'.$user.':'.$key]);
             $old = DB::table('rt_offline_bookings as d')->join('rt_bookings as b', 'b.id', '=', 'd.booking_id')
                 ->join('rt_orders as o', 'o.id', '=', 'b.order_id')->where('b.company_id', $company)->where('o.created_by', $user)
@@ -104,15 +105,16 @@ final class OfflineBooking
                 'supplier_cost' => $cost, 'admin_markup' => bcsub($buy, $cost, 2), 'company_markup' => bcsub($total, $buy, 2),
                 'discount_amount' => 0, 'fee_amount' => 0, 'tax_amount' => 0, 'customer_total' => $total, 'approved_by' => $user, 'approved_at' => now(), 'created_at' => now()]);
             $s['special_requests'] = $data['special_requests'] ?? null;
+            $s['payment_method'] = $bankTransfer ? 'bank_transfer' : 'wallet';
             DB::table('rt_offline_bookings')->insert(['booking_id' => $id, 'quote_id' => $quote->id, 'request_key' => $key, 'request_hash' => $hash,
-                'fulfillment' => 'pending', 'payment' => $payLater ? 'unpaid' : 'held', 'snapshot' => json_encode($s, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
+                'fulfillment' => 'pending', 'payment' => $payLater ? 'unpaid' : ($bankTransfer ? 'awaiting_transfer' : 'held'), 'snapshot' => json_encode($s, JSON_THROW_ON_ERROR), 'created_at' => now(), 'updated_at' => now()]);
             if ($payLater) {
                 app(DeferredPayments::class)->accept($id, $user, 'offline', self::policyRecord($s));
-            } else {
+            } elseif (! $bankTransfer) {
                 app(B2BWalletReservationService::class)->reserve($id);
             }
             DB::table('rt_bookings')->where('id', $id)->update(['status' => 'pending', 'updated_at' => now()]);
-            $this->event($id, $user, 'submitted', 'Pending Royal confirmation.');
+            $this->event($id, $user, 'submitted', $bankTransfer ? 'Awaiting verified bank transfer.' : 'Pending Royal confirmation.');
 
             return $this->status($id);
         }, 3);
@@ -130,7 +132,7 @@ final class OfflineBooking
             'refund_status' => $d->refund, 'approved_refund_minor' => $d->approved_refund_cents === null ? null : (int) $d->approved_refund_cents,
             'settled_refund_minor' => $d->settled_refund_cents === null ? null : (int) $d->settled_refund_cents,
             'hotel_name' => $s['hotel_name'], 'check_in' => $s['checkin'], 'check_out' => $s['checkout'], 'rooms_count' => count($s['rooms']),
-            'room_name' => $s['room_name'], 'board' => $s['board'], 'total_minor' => $s['total_cents'], 'currency' => 'USD', 'hotel_confirmation_reference' => $d->hotel_reference,
+            'room_name' => $s['room_name'], 'board' => $s['board'], 'payment_method' => $s['payment_method'] ?? 'wallet', 'total_minor' => $s['total_cents'], 'currency' => 'USD', 'hotel_confirmation_reference' => $d->hotel_reference,
             'special_requests' => $s['special_requests'] ? ['text' => $s['special_requests'], 'delivery_status' => 'operations_follow_up',
                 'hotel_confirmed' => false, 'disclaimer' => 'Special requests are subject to availability and hotel confirmation.'] : null,
             'free_cancellation_until' => $s['royal_deadline'],
@@ -150,6 +152,32 @@ final class OfflineBooking
                 'age' => $guest->age === null ? null : (int) $guest->age,
                 'nationality_code' => $guest->nationality_code,
             ])->all();
+    }
+
+    /** Hold an approved linked transfer without contacting a supplier. */
+    public function transferApproved(string $id, string $company, int $actor, int $creditCents): string
+    {
+        return DB::transaction(function () use ($id, $company, $actor, $creditCents): string {
+            [$booking, $offline] = $this->locked($id);
+            abort_unless($booking->company_id === $company, 404);
+            if ($booking->status === 'confirmed' && $offline->payment === 'captured') {
+                return 'confirmed';
+            }
+            if ($offline->payment === 'held') {
+                return 'awaiting_royal_confirmation';
+            }
+            if ($booking->status !== 'pending' || $offline->payment !== 'awaiting_transfer') {
+                return 'booking_closed';
+            }
+            abort_unless((int) bcmul((string) $booking->approved_total, '100', 0) === $creditCents, 409, 'OFFLINE_PAYMENT_AMOUNT_MISMATCH');
+            app(B2BWalletReservationService::class)->reserve($id);
+            DB::table('rt_offline_bookings')->where('booking_id', $id)->update([
+                'payment' => 'held', 'fulfillment' => 'under_confirmation', 'updated_at' => now(),
+            ]);
+            $this->event($id, $actor, 'transfer_approved', 'Verified bank transfer credited to wallet; booking hold placed.');
+
+            return 'awaiting_royal_confirmation';
+        }, 3);
     }
 
     private function locked(string $id): array
@@ -179,6 +207,9 @@ final class OfflineBooking
             }
             abort_if($d->cancellation === 'release_pending', 409, 'Payment is closed. Record the hotel release instead.');
             abort_unless($b->status === 'pending' && in_array($d->fulfillment, ['pending', 'under_confirmation']), 409, 'Booking cannot be decided.');
+            if (in_array($action, ['under_confirmation', 'confirm'], true) && ! $deferred) {
+                abort_unless($d->payment === 'held', 409, 'OFFLINE_PAYMENT_NOT_HELD');
+            }
             if ($action === 'under_confirmation') {
                 if ($d->fulfillment === 'under_confirmation') {
                     return;
@@ -189,9 +220,11 @@ final class OfflineBooking
                 if ($deferred) {
                     app(DeferredPayments::class)->close($id, 'void', 'booking_rejected', 'completed');
                 } else {
-                    app(B2BWalletReservationService::class)->release($id);
+                    if ($d->payment === 'held') {
+                        app(B2BWalletReservationService::class)->release($id);
+                    }
                 }
-                DB::table('rt_offline_bookings')->where('booking_id', $id)->update(['fulfillment' => 'rejected', 'payment' => $deferred ? 'unpaid' : 'released', 'decision_hash' => $hash, 'updated_at' => now()]);
+                DB::table('rt_offline_bookings')->where('booking_id', $id)->update(['fulfillment' => 'rejected', 'payment' => $deferred ? 'unpaid' : ($d->payment === 'held' ? 'released' : 'not_applicable'), 'decision_hash' => $hash, 'updated_at' => now()]);
             } else {
                 abort_unless($action === 'confirm' && ! empty($data['hotel_reference']), 422, 'Hotel confirmation reference required.');
                 if ($deferred) {
@@ -285,8 +318,10 @@ final class OfflineBooking
                     return $this->status($id);
                 }
                 DB::table('rt_bookings')->where('id', $id)->update(['status' => 'cancelled', 'updated_at' => now()]);
-                app(B2BWalletReservationService::class)->release($id);
-                DB::table('rt_offline_bookings')->where('booking_id', $id)->update(['fulfillment' => 'cancelled', 'payment' => 'released',
+                if ($d->payment === 'held') {
+                    app(B2BWalletReservationService::class)->release($id);
+                }
+                DB::table('rt_offline_bookings')->where('booking_id', $id)->update(['fulfillment' => 'cancelled', 'payment' => $d->payment === 'held' ? 'released' : 'not_applicable',
                     'cancellation' => 'completed', 'refund' => 'not_applicable', 'updated_at' => now()]);
                 $this->event($id, $actor, 'cancelled_pending', $reason);
             } else {

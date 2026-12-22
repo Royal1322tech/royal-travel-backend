@@ -9,7 +9,9 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Support\B2BBookingApiFixtures;
 use Tests\Support\OfflineFixtures;
@@ -78,7 +80,7 @@ final class OfflineBookingTest extends TestCase
         $this->getJson("$url/voucher")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated');
         foreach (['invoice' => 'invoices.booking', 'voucher' => 'invoices.voucher'] as $type => $view) {
             $rendered = [];
-            \Illuminate\Support\Facades\View::composer($view, function ($view) use (&$rendered): void {
+            View::composer($view, function ($view) use (&$rendered): void {
                 $rendered = $view->getData()['invoice'];
             });
             $pdf = $this->get("$url/$type/download")->assertOk();
@@ -90,7 +92,7 @@ final class OfflineBookingTest extends TestCase
         $service->cancel($id, $user->id, 'Cancellation', true, $service->preview($id)['preview_token']);
         $service->cancelDecision($id, $user->id, ['action' => 'cancel_approve', 'refund_minor' => 10000,
             'reason' => 'Verified partial settlement', 'evidence' => 'Hotel approval verified']);
-        $messages = \Illuminate\Support\Facades\Mail::mailer()->getSymfonyTransport()->messages()
+        $messages = Mail::mailer()->getSymfonyTransport()->messages()
             ->map(fn ($mail) => $mail->getOriginalMessage())
             ->filter(fn ($mail) => str_starts_with($mail->getSubject(), 'Royal Vacation | Cancellation outcome |'));
         $this->assertNotEmpty($messages);
@@ -99,7 +101,7 @@ final class OfflineBookingTest extends TestCase
         $logo = $message->getAttachments()[0];
         $this->assertSame('inline', $logo->getDisposition());
         $this->assertSame(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $logo->getBody());
-        $this->assertStringContainsString('cid:' . $logo->getContentId(), $message->getHtmlBody());
+        $this->assertStringContainsString('cid:'.$logo->getContentId(), $message->getHtmlBody());
         $this->assertStringContainsString('<dt>Company</dt><dd>Offline Updated</dd>', $message->getHtmlBody());
         $this->assertSame(46800, (int) DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->value('wallet_cents'));
         $this->getJson("$url/invoice")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated')
