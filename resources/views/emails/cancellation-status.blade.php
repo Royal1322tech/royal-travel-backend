@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><body style="font:16px Arial,sans-serif;color:#142744">
+    <img src="cid:{{ \App\Services\Bookings\RoyalDocumentLogo::CID }}" width="132" height="88" alt="Royal Vacation">
     <h1>Royal Vacation</h1>
     <h2>{{ $label }}</h2>
     <p>Booking <strong>{{ $fields['reference'] }}</strong></p>

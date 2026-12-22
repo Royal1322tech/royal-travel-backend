@@ -182,7 +182,7 @@ final class OfflineConcurrencyTest extends TestCase
         $this->assertSame(1, DB::table('rt_invoices')->where('order_id', DB::table('rt_bookings')->where('id', $id)->value('order_id'))->count());
         $this->assertCount(1, $mail, 'Invoice is issued inside confirmation but mail must wait for outer commit.');
         DB::commit();
-        $confirmations = array_values(array_filter($mail, fn ($m) => count($m->getAttachments()) === 2));
+        $confirmations = array_values(array_filter($mail, fn ($m) => count($m->getAttachments()) === 3));
         $this->assertCount(1, $confirmations);
         $message = $confirmations[0];
         $this->assertSame(['qa@example.test'], array_map(fn ($a) => $a->getAddress(), $message->getTo()));
@@ -191,7 +191,7 @@ final class OfflineConcurrencyTest extends TestCase
         if (! is_dir($dir)) {
             mkdir($dir, 0770, true);
         }
-        foreach ($message->getAttachments() as $part) {
+        foreach (array_filter($message->getAttachments(), fn ($part) => $part->getDisposition() === 'attachment') as $part) {
             $this->assertStringStartsWith('%PDF-', $part->getBody());
             file_put_contents($dir.'/'.$part->getFilename(), $part->getBody());
         }

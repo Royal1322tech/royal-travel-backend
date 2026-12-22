@@ -227,7 +227,7 @@ final class BookingVoucherContentTest extends TestCase
             ->filter(fn ($sent) => str_starts_with($sent->getOriginalMessage()->getSubject(), 'Royal Travel booking confirmed'))
             ->values();
         $this->assertCount(1, $messages);
-        $this->assertCount(2, $messages[0]->getOriginalMessage()->getAttachments(), 'Invoice and voucher PDFs stay attached.');
+        $this->assertCount(3, $messages[0]->getOriginalMessage()->getAttachments(), 'Invoice and voucher PDFs stay attached.');
 
         return $messages[0]->getOriginalMessage()->getHtmlBody();
     }

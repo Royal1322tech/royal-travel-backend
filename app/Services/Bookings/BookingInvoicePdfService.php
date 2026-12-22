@@ -34,15 +34,7 @@ final class BookingInvoicePdfService
             $data['company_legal_name'] = $branding['company_legal_name'];
         }
 
-        try {
-            return $this->output($view, $data, $branding, $options);
-        } catch (\Throwable $error) {
-            if ($branding['logo_data_uri'] === null) {
-                throw $error;
-            }
-            $branding['logo_data_uri'] = null;
-            return $this->output($view, $data, $branding, $options);
-        }
+        return $this->output($view, $data, $branding, $options);
     }
 
     private function output(string $view, array $data, array $branding, Options $options): string

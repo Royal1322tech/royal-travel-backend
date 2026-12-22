@@ -87,7 +87,14 @@ final class CancellationEmailTypeTest extends TestCase
         $this->assertCount(1, $customer, 'exactly one customer outcome email');
         $this->assertSame('agent@example.com', $customer->first()->getTo()[0]->getAddress());
 
-        return (string) $customer->first()->getHtmlBody();
+        $message = $customer->first();
+        $this->assertCount(1, $message->getAttachments());
+        $logo = $message->getAttachments()[0];
+        $this->assertSame('inline', $logo->getDisposition());
+        $this->assertSame(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $logo->getBody());
+        $this->assertStringContainsString('cid:' . $logo->getContentId(), $message->getHtmlBody());
+
+        return (string) $message->getHtmlBody();
     }
 
     /** No raw ISO date, no "(UTC)", no supplier money, agency price, markup or refund line in the customer email. */

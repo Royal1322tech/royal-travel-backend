@@ -113,7 +113,7 @@ final class BookingSpecialRequestsTest extends TestCase
         $customer = Mail::mailer()->getSymfonyTransport()->messages()
             ->filter(fn ($mail) => $mail->getOriginalMessage()->getTo()[0]->getAddress() === 'agent@example.com');
         $this->assertCount(1, $customer);
-        $this->assertCount(2, $customer->first()->getOriginalMessage()->getAttachments());
+        $this->assertCount(3, $customer->first()->getOriginalMessage()->getAttachments());
         app(BookingSpecialRequests::class)->recoverAndNotify();
         $this->assertNull($request['follow_up']);
     }

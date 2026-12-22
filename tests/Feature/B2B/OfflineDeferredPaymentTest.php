@@ -124,7 +124,7 @@ final class OfflineDeferredPaymentTest extends TestCase
         $this->assertSame(36800, (int) $this->wallet($company)->wallet_cents);
         $this->assertSame('captured', DB::table('rt_offline_bookings')->where('booking_id', $id)->value('payment'));
         $this->assertSame(1, DB::table('rt_loyalty_entries')->where('dedupe_key', "earn:$id")->count());
-        $this->assertCount(1, array_filter($this->sentMail, fn ($m) => count($m->getAttachments()) === 2));
+        $this->assertCount(1, array_filter($this->sentMail, fn ($m) => count($m->getAttachments()) === 3));
         $this->assertSame(0, $this->stock($f));
 
         // Paid bookings keep the reviewed cancellation and refund workflow.

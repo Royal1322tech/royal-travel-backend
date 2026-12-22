@@ -51,5 +51,6 @@ final class CustomerInvoicePdfTest extends TestCase
 
         $pdf = app(BookingInvoicePdfService::class)->render($invoice);
         $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertStringContainsString(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $pdf);
     }
 }

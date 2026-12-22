@@ -80,6 +80,7 @@ final class OfflineBookingTest extends TestCase
             });
             $pdf = $this->get("$url/$type/download")->assertOk();
             $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+            $this->assertStringContainsString(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $pdf->getContent());
             $this->assertSame('Offline Updated', $rendered['company_name']);
         }
         $this->assertEquals($wallet, DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->first());
@@ -90,12 +91,19 @@ final class OfflineBookingTest extends TestCase
             ->map(fn ($mail) => $mail->getOriginalMessage())
             ->filter(fn ($mail) => str_starts_with($mail->getSubject(), 'Royal Vacation | Cancellation outcome |'));
         $this->assertNotEmpty($messages);
-        $this->assertStringContainsString('<dt>Company</dt><dd>Offline Updated</dd>', $messages->last()->getHtmlBody());
+        $message = $messages->last();
+        $this->assertCount(1, $message->getAttachments());
+        $logo = $message->getAttachments()[0];
+        $this->assertSame('inline', $logo->getDisposition());
+        $this->assertSame(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $logo->getBody());
+        $this->assertStringContainsString('cid:' . $logo->getContentId(), $message->getHtmlBody());
+        $this->assertStringContainsString('<dt>Company</dt><dd>Offline Updated</dd>', $message->getHtmlBody());
         $this->assertSame(46800, (int) DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->value('wallet_cents'));
         $this->getJson("$url/invoice")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated')
             ->assertJsonPath('data.total', $before['total']);
         $pdf = $this->get("$url/invoice/download")->assertOk();
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+        $this->assertStringContainsString(file_get_contents(resource_path('images/branding/royal-vacation-logo.jpeg')), $pdf->getContent());
     }
 
     public function test_reject_and_customer_pending_cancel_release_exactly_once(): void
