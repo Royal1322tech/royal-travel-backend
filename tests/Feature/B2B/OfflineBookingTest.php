@@ -40,6 +40,9 @@ final class OfflineBookingTest extends TestCase
         [$c,$u,$t,$f,$d] = $this->setupBooking();
         $r = $this->withToken($t)->withHeader('Idempotency-Key', 'offline-test-idempotency')->postJson('/api/v1/b2b/offline-bookings', $d)->assertCreated();
         $id = $r->json('data.booking_id');
+        $r->assertJsonCount(3, 'data.guests')->assertJsonPath('data.guests.0.first_name', 'Synthetic')
+            ->assertJsonPath('data.guests.0.is_lead', true);
+        $this->getJson('/api/v1/b2b/bookings/'.$id)->assertOk()->assertJsonCount(3, 'data.guests');
         $service = app(OfflineBooking::class);
         $this->assertSame(1, (int) DB::table('rt_offline_inventory')->where('room_id', $f['room'])->value('remaining'));
         $this->assertSame(50000, (int) DB::table('rt_b2b_finance_accounts')->where('company_id', $c)->value('wallet_cents'));

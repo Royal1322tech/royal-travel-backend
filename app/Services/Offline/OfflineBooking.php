@@ -96,7 +96,7 @@ final class OfflineBooking
             DB::table('rt_booking_supplier_contacts')->insert(['booking_id' => $id, 'email_encrypted' => Crypt::encryptString($data['contact_email']),
                 'phone_encrypted' => Crypt::encryptString($data['contact_phone']), 'created_at' => now(), 'updated_at' => now()]);
             foreach ($data['guests'] as $g) {
-                DB::table('rt_booking_guests')->insert(['id' => (string) Str::uuid(), 'booking_id' => $id] + array_intersect_key($g, array_flip(['first_name', 'last_name', 'guest_type', 'room_index', 'age', 'is_lead'])));
+                DB::table('rt_booking_guests')->insert(['id' => (string) Str::uuid(), 'booking_id' => $id] + array_intersect_key($g, array_flip(['first_name', 'last_name', 'guest_type', 'room_index', 'age', 'nationality_code', 'is_lead'])));
             }
             $cost = bcdiv((string) $s['net_cents'], '100', 2);
             $buy = $s['pricing']['company_buy_price'];
@@ -134,7 +134,22 @@ final class OfflineBooking
             'special_requests' => $s['special_requests'] ? ['text' => $s['special_requests'], 'delivery_status' => 'operations_follow_up',
                 'hotel_confirmed' => false, 'disclaimer' => 'Special requests are subject to availability and hotel confirmation.'] : null,
             'free_cancellation_until' => $s['royal_deadline'],
+            'guests' => $this->bookingGuests($id),
             'payment' => app(DeferredPayments::class)->project($id, (int) DB::table('rt_orders')->where('id', $b->order_id)->value('created_by'))];
+    }
+
+    private function bookingGuests(string $id): array
+    {
+        return DB::table('rt_booking_guests')->where('booking_id', $id)
+            ->orderBy('room_index')->orderByDesc('is_lead')->orderBy('last_name')->orderBy('id')
+            ->get(['first_name', 'last_name', 'guest_type', 'is_lead', 'room_index', 'age', 'nationality_code'])
+            ->map(fn ($guest) => [
+                'first_name' => $guest->first_name, 'last_name' => $guest->last_name,
+                'guest_type' => $guest->guest_type, 'is_lead' => (bool) $guest->is_lead,
+                'room_index' => $guest->room_index === null ? null : (int) $guest->room_index,
+                'age' => $guest->age === null ? null : (int) $guest->age,
+                'nationality_code' => $guest->nationality_code,
+            ])->all();
     }
 
     private function locked(string $id): array

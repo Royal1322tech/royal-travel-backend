@@ -53,6 +53,7 @@ final class RateHawkDestinationService
         'dubai' => ['name' => 'Dubai', 'name_ar' => 'دبي', 'country_code' => 'AE', 'latitude' => 25.2048, 'longitude' => 55.2708, 'sandbox' => true],
         'paris' => ['name' => 'Paris', 'name_ar' => 'باريس', 'country_code' => 'FR', 'latitude' => 48.8566, 'longitude' => 2.3522, 'sandbox' => true],
         'los-angeles' => ['name' => 'Los Angeles', 'name_ar' => 'لوس أنجلوس', 'country_code' => 'US', 'latitude' => 34.0522, 'longitude' => -118.2437, 'sandbox' => true],
+        'moscow' => ['name' => 'Moscow', 'name_ar' => 'موسكو', 'country_code' => 'RU', 'latitude' => 55.7558, 'longitude' => 37.6173, 'sandbox' => true],
         'riyadh' => ['name' => 'Riyadh', 'name_ar' => 'الرياض', 'country_code' => 'SA', 'latitude' => 24.7136, 'longitude' => 46.6753, 'sandbox' => false],
     ];
 
