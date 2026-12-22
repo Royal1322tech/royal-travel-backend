@@ -6,6 +6,7 @@
 <h2>Hotel booking voucher</h2>
 <table>
 @foreach([
+  'company_name' => ['Company', 'Not available'],
   'booking_no' => ['Booking reference', 'Not available'],
   'hotel_name' => ['Hotel', 'Not available'],
   'hotel_address' => ['Hotel address', 'Not available'],
