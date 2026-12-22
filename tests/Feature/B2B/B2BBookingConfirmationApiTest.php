@@ -276,7 +276,7 @@ final class B2BBookingConfirmationApiTest extends TestCase
         $royalLogo = base64_encode(file_get_contents(public_path('images/branding/royal-logo.webp')));
         $this->assertStringContainsString('data:image/jpeg;base64,' . $royalLogo, $html);
         $this->assertStringNotContainsString(base64_encode($png), $html);
-        $this->assertStringNotContainsString($voucher['company_name'], $html);
+        $this->assertStringContainsString(e($voucher['company_name']), $html);
         $this->assertSame('Voucher-' . $voucher['booking_no'] . '.pdf', $attachments[1]->getFilename());
         $download = $this->get("/api/v1/b2b/bookings/$booking/voucher/download")->assertOk();
         $this->assertStringStartsWith('%PDF-', $download->getContent());

@@ -20,10 +20,19 @@ final class BookingInvoicePdfService
         $options->set('isJavascriptEnabled', false);
 
         if ($view === 'invoices.voucher') {
+            $company = BookingCompanyName::resolve($data['booking_id'] ?? null);
+            if ($company['company_id'] !== null) {
+                $data['company_name'] = $company['company_name'];
+            }
             return $this->output($view, $data, [], $options);
         }
 
         $branding = app(BookingDocumentBranding::class)->resolve($data['booking_id'] ?? null);
+
+        if ($branding['company_legal_name'] !== null) {
+            $data['company_name'] = $branding['company_name'];
+            $data['company_legal_name'] = $branding['company_legal_name'];
+        }
 
         try {
             return $this->output($view, $data, $branding, $options);

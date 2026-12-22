@@ -286,6 +286,7 @@ final class CancellationActivity
         $invoice = DB::table('rt_invoices')->where('order_id', $request->order_id)->where('company_id', $request->company_id)
             ->where('invoice_no', 'INV-' . $request->booking_no)->where('status', 'issued')->whereNotNull('issued_at')
             ->first(['total', 'currency']);
+        $fields['company_name'] = BookingCompanyName::resolve($request->booking_id)['company_name'];
         $fields['customer_total'] = $invoice ? bcadd((string) $invoice->total, '0', 2) : null;
         $fields['currency'] = $invoice ? trim($invoice->currency) : null;
         $fields['status'] = $request->status;

@@ -55,6 +55,49 @@ final class OfflineBookingTest extends TestCase
         $this->postJson("/api/v1/b2b/bookings/$id/confirm", ['accept_price' => true])->assertConflict();
     }
 
+    public function test_offline_documents_and_cancellation_use_current_company_brand(): void
+    {
+        [$company, $user, $token, $offer, $draft] = $this->setupBooking();
+        config(['mail.default' => 'array', 'mail.from.address' => 'test@example.test']);
+        $service = app(OfflineBooking::class);
+        $id = $service->submit($company, $user->id, $draft, 'offline-brand-fixture')['booking_id'];
+        DB::table('rt_companies')->where('id', $company)->update(['display_name' => 'Offline Original']);
+        $service->decide($id, $user->id, ['action' => 'confirm', 'hotel_reference' => 'HOTEL-BRAND']);
+        $url = "/api/v1/b2b/bookings/$id";
+        $before = $this->withToken($token)->getJson("$url/invoice")->assertOk()
+            ->assertJsonPath('data.company_name', 'Offline Original')->json('data');
+        $wallet = DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->first();
+        $this->patchJson('/api/v1/b2b/me', ['display_name' => 'Offline Updated'])->assertOk();
+        $this->getJson("$url/invoice")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated')
+            ->assertJsonPath('data.company_legal_name', $before['company_legal_name'])
+            ->assertJsonPath('data.invoice_no', $before['invoice_no'])->assertJsonPath('data.total', $before['total'])
+            ->assertJsonPath('data.issued_at', $before['issued_at'])->assertJsonPath('data.currency', $before['currency']);
+        $this->getJson("$url/voucher")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated');
+        foreach (['invoice' => 'invoices.booking', 'voucher' => 'invoices.voucher'] as $type => $view) {
+            $rendered = [];
+            \Illuminate\Support\Facades\View::composer($view, function ($view) use (&$rendered): void {
+                $rendered = $view->getData()['invoice'];
+            });
+            $pdf = $this->get("$url/$type/download")->assertOk();
+            $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+            $this->assertSame('Offline Updated', $rendered['company_name']);
+        }
+        $this->assertEquals($wallet, DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->first());
+        $service->cancel($id, $user->id, 'Cancellation', true, $service->preview($id)['preview_token']);
+        $service->cancelDecision($id, $user->id, ['action' => 'cancel_approve', 'refund_minor' => 10000,
+            'reason' => 'Verified partial settlement', 'evidence' => 'Hotel approval verified']);
+        $messages = \Illuminate\Support\Facades\Mail::mailer()->getSymfonyTransport()->messages()
+            ->map(fn ($mail) => $mail->getOriginalMessage())
+            ->filter(fn ($mail) => str_starts_with($mail->getSubject(), 'Royal Vacation | Cancellation outcome |'));
+        $this->assertNotEmpty($messages);
+        $this->assertStringContainsString('<dt>Company</dt><dd>Offline Updated</dd>', $messages->last()->getHtmlBody());
+        $this->assertSame(46800, (int) DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->value('wallet_cents'));
+        $this->getJson("$url/invoice")->assertOk()->assertJsonPath('data.company_name', 'Offline Updated')
+            ->assertJsonPath('data.total', $before['total']);
+        $pdf = $this->get("$url/invoice/download")->assertOk();
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
     public function test_reject_and_customer_pending_cancel_release_exactly_once(): void
     {
         [$c,$u,$t,$f,$d] = $this->setupBooking();

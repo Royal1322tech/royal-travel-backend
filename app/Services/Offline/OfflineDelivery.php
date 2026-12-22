@@ -4,6 +4,7 @@ namespace App\Services\Offline;
 
 use App\Modules\Bookings\Models\Booking;
 use App\Services\Bookings\B2BConfirmationInvoice;
+use App\Services\Bookings\BookingCompanyName;
 use App\Services\Bookings\Deferred\DeferredPayments;
 use App\Services\Notifications\B2BNotificationService;
 use Illuminate\Support\Carbon;
@@ -83,6 +84,7 @@ final class OfflineDelivery
                     $fields = ['reference' => $booking->booking_no, 'hotel' => $s['hotel_name'], 'check_in' => $s['checkin'], 'check_out' => $s['checkout'],
                         'free_until' => $s['royal_deadline'], 'status' => $state['cancellation_status'], 'customer_total' => bcdiv((string) $s['total_cents'], '100', 2),
                         'currency' => 'USD', 'outcome' => $event->action === 'cancellation_rejected' ? 'rejected' : 'cancelled_refunded'];
+                    $fields['company_name'] = BookingCompanyName::resolve($booking->id)['company_name'];
                     if ($closed !== null) {
                         $fields = array_replace($fields, ['customer_total' => null,
                             'outcome' => $closed === 'payment_deadline' ? 'cancelled_payment_deadline' : 'cancelled_unpaid']);
