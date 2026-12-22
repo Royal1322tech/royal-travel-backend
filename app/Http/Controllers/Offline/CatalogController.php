@@ -33,6 +33,7 @@ final class CatalogController extends Controller
             'residency' => 'required|string|size:2', 'guests' => 'required|array|min:1|max:9',
             'guests.*.adults' => 'required|integer|min:1|max:10', 'guests.*.children' => 'sometimes|array|max:6',
             'guests.*.children.*' => 'integer|between:0,17']);
+        abort_if(CarbonImmutable::parse($params['checkin'])->diffInDays(CarbonImmutable::parse($params['checkout'])) > 60, 422, 'Stay must be 1–60 nights.');
         $company = $r->attributes->get('authenticated_company_id');
         $catalog->visible($company)->where('p.id', $property)->firstOrFail();
         $params['property_id'] = $property;

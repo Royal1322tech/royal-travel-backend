@@ -6,11 +6,11 @@ namespace App\Services\Hotels;
 
 use App\Services\Suppliers\RateHawk\RateHawkClient;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Locale;
 use Throwable;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Worldwide destination autocomplete and destination-token resolution shared by
@@ -28,16 +28,25 @@ use Illuminate\Support\Facades\DB;
 final class RateHawkDestinationService
 {
     public const MIN_QUERY = 2;
+
     public const MAX_QUERY = 100;
+
     public const MAX_LIMIT = 20;
+
     public const DEFAULT_LIMIT = 10;
+
     public const LANGUAGES = ['en', 'ar'];
+
     public const TOKEN_PATTERN = '/^(?:region:[1-9][0-9]{0,11}|[a-z][a-z0-9_-]{1,39})$/D';
 
     private const CACHE_PREFIX = 'ratehawk:destinations:v1:';
+
     private const CACHE_TTL_SECONDS = 86400;      // successful non-empty supplier results
+
     private const EMPTY_CACHE_TTL_SECONDS = 3600; // empty results
+
     private const FAILURE_CACHE_TTL_SECONDS = 60; // short back-off after supplier failure
+
     private const SUPPLIER_TIMEOUT_SECONDS = 10;
 
     /**
@@ -53,6 +62,7 @@ final class RateHawkDestinationService
         'dubai' => ['name' => 'Dubai', 'name_ar' => 'دبي', 'country_code' => 'AE', 'latitude' => 25.2048, 'longitude' => 55.2708, 'sandbox' => true],
         'paris' => ['name' => 'Paris', 'name_ar' => 'باريس', 'country_code' => 'FR', 'latitude' => 48.8566, 'longitude' => 2.3522, 'sandbox' => true],
         'los-angeles' => ['name' => 'Los Angeles', 'name_ar' => 'لوس أنجلوس', 'country_code' => 'US', 'latitude' => 34.0522, 'longitude' => -118.2437, 'sandbox' => true],
+        'moscow' => ['name' => 'Moscow', 'name_ar' => 'موسكو', 'country_code' => 'RU', 'latitude' => 55.7558, 'longitude' => 37.6173, 'sandbox' => true],
         'riyadh' => ['name' => 'Riyadh', 'name_ar' => 'الرياض', 'country_code' => 'SA', 'latitude' => 24.7136, 'longitude' => 46.6753, 'sandbox' => false],
     ];
 
@@ -67,9 +77,7 @@ final class RateHawkDestinationService
 
     private const LEGACY_RADIUS_METRES = 10000;
 
-    public function __construct(private readonly RateHawkClient $client)
-    {
-    }
+    public function __construct(private readonly RateHawkClient $client) {}
 
     public static function scope(): string
     {
@@ -81,146 +89,146 @@ final class RateHawkDestinationService
     /**
      * @return array{success: bool, code: string, scope: string, destinations: list<array>}
      */
-   public function autocomplete(
-    string $query,
-    string $language = 'en',
-    int $limit = self::DEFAULT_LIMIT
-): array {
-    $query = $this->normalizeQuery($query);
+    public function autocomplete(
+        string $query,
+        string $language = 'en',
+        int $limit = self::DEFAULT_LIMIT
+    ): array {
+        $query = $this->normalizeQuery($query);
 
-    if (
-        mb_strlen($query) < self::MIN_QUERY ||
-        mb_strlen($query) > self::MAX_QUERY
-    ) {
-        throw new InvalidArgumentException(
-            'Query must be between 2 and 100 characters.'
-        );
-    }
+        if (
+            mb_strlen($query) < self::MIN_QUERY ||
+            mb_strlen($query) > self::MAX_QUERY
+        ) {
+            throw new InvalidArgumentException(
+                'Query must be between 2 and 100 characters.'
+            );
+        }
 
-    if (!in_array($language, self::LANGUAGES, true)) {
-        throw new InvalidArgumentException(
-            'Unsupported language.'
-        );
-    }
+        if (! in_array($language, self::LANGUAGES, true)) {
+            throw new InvalidArgumentException(
+                'Unsupported language.'
+            );
+        }
 
-    $limit = max(1, min(self::MAX_LIMIT, $limit));
+        $limit = max(1, min(self::MAX_LIMIT, $limit));
 
-    $scope = self::scope();
+        $scope = self::scope();
 
-    $environment = (string) config(
-        'services.ratehawk.environment',
-        'sandbox'
-    );
-
-    // Preserve restricted sandbox destinations.
-    if ($scope === 'sandbox_known') {
-        return $this->result(
-            true,
-            'OK',
-            $scope,
-            array_slice(
-                $this->matchLegacy($query, $language, true),
-                0,
-                $limit
-            )
-        );
-    }
-
-    // Search imported GeoNames destinations in Sandbox.
-    // Run before checking RateHawk cache.
-    if ($scope === 'all' && $environment === 'sandbox') {
-        $matches = $this->matchGeoNames(
-            $query,
-            $language,
-            $limit
+        $environment = (string) config(
+            'services.ratehawk.environment',
+            'sandbox'
         );
 
-        if ($matches !== []) {
+        // Preserve restricted sandbox destinations.
+        if ($scope === 'sandbox_known') {
             return $this->result(
                 true,
                 'OK',
                 $scope,
-                $matches
+                array_slice(
+                    $this->matchLegacy($query, $language, true),
+                    0,
+                    $limit
+                )
             );
         }
-    }
 
-    // Existing RateHawk cache.
-    $key = self::CACHE_PREFIX
-        . $environment
-        . ':'
-        . $language
-        . ':'
-        . hash('sha256', mb_strtolower($query));
-
-    $cached = Cache::get($key);
-
-    if (
-        is_array($cached) &&
-        isset($cached['code'], $cached['destinations'])
-    ) {
-        return $this->result(
-            $cached['code'] === 'OK',
-            $cached['code'],
-            $scope,
-            array_slice(
-                $cached['destinations'],
-                0,
+        // Search imported GeoNames destinations in Sandbox.
+        // Run before checking RateHawk cache.
+        if ($scope === 'all' && $environment === 'sandbox') {
+            $matches = $this->matchGeoNames(
+                $query,
+                $language,
                 $limit
-            )
-        );
-    }
+            );
 
-    // Existing RateHawk destination search.
-    try {
-        $destinations = $this->fetchRegions(
-            $query,
-            $language
-        );
-    } catch (Throwable $exception) {
+            if ($matches !== []) {
+                return $this->result(
+                    true,
+                    'OK',
+                    $scope,
+                    $matches
+                );
+            }
+        }
 
-        Log::warning(
-            'RateHawk destination autocomplete unavailable',
-            [
-                'exception' => get_class($exception),
-            ]
-        );
+        // Existing RateHawk cache.
+        $key = self::CACHE_PREFIX
+            .$environment
+            .':'
+            .$language
+            .':'
+            .hash('sha256', mb_strtolower($query));
+
+        $cached = Cache::get($key);
+
+        if (
+            is_array($cached) &&
+            isset($cached['code'], $cached['destinations'])
+        ) {
+            return $this->result(
+                $cached['code'] === 'OK',
+                $cached['code'],
+                $scope,
+                array_slice(
+                    $cached['destinations'],
+                    0,
+                    $limit
+                )
+            );
+        }
+
+        // Existing RateHawk destination search.
+        try {
+            $destinations = $this->fetchRegions(
+                $query,
+                $language
+            );
+        } catch (Throwable $exception) {
+
+            Log::warning(
+                'RateHawk destination autocomplete unavailable',
+                [
+                    'exception' => get_class($exception),
+                ]
+            );
+
+            Cache::put(
+                $key,
+                [
+                    'code' => 'DESTINATION_SEARCH_UNAVAILABLE',
+                    'destinations' => [],
+                ],
+                self::FAILURE_CACHE_TTL_SECONDS
+            );
+
+            return $this->result(
+                false,
+                'DESTINATION_SEARCH_UNAVAILABLE',
+                $scope,
+                []
+            );
+        }
 
         Cache::put(
             $key,
             [
-                'code' => 'DESTINATION_SEARCH_UNAVAILABLE',
-                'destinations' => [],
+                'code' => 'OK',
+                'destinations' => $destinations,
             ],
-            self::FAILURE_CACHE_TTL_SECONDS
+            $destinations === []
+                ? self::EMPTY_CACHE_TTL_SECONDS
+                : self::CACHE_TTL_SECONDS
         );
 
         return $this->result(
-            false,
-            'DESTINATION_SEARCH_UNAVAILABLE',
+            true,
+            'OK',
             $scope,
-            []
+            array_slice($destinations, 0, $limit)
         );
     }
-
-    Cache::put(
-        $key,
-        [
-            'code' => 'OK',
-            'destinations' => $destinations,
-        ],
-        $destinations === []
-            ? self::EMPTY_CACHE_TTL_SECONDS
-            : self::CACHE_TTL_SECONDS
-    );
-
-    return $this->result(
-        true,
-        'OK',
-        $scope,
-        array_slice($destinations, 0, $limit)
-    );
-}
 
     /**
      * Resolve a destination token into supplier search location parameters.
@@ -318,7 +326,7 @@ final class RateHawkDestinationService
         if ($regions === null) {
             return [];
         }
-        if (!is_array($regions)) {
+        if (! is_array($regions)) {
             throw new \RuntimeException('Unexpected RateHawk regions response.');
         }
 
@@ -326,7 +334,7 @@ final class RateHawkDestinationService
         $seen = [];
         foreach ($regions as $region) {
             $mapped = is_array($region) ? $this->mapRegion($region, $language) : null;
-            if ($mapped !== null && !isset($seen[$mapped['id']])) {
+            if ($mapped !== null && ! isset($seen[$mapped['id']])) {
                 $seen[$mapped['id']] = true;
                 $destinations[] = $mapped;
             }
@@ -342,11 +350,11 @@ final class RateHawkDestinationService
         $type = $region['type'] ?? null;
         $countryCode = $region['country_code'] ?? null;
 
-        if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+        if (! is_int($id) && ! (is_string($id) && ctype_digit($id))) {
             return null;
         }
         $id = (int) $id;
-        if ($id < 1 || $id > 999999999999 || !is_string($name) || trim($name) === '' || !is_string($type)) {
+        if ($id < 1 || $id > 999999999999 || ! is_string($name) || trim($name) === '' || ! is_string($type)) {
             return null;
         }
         // Regions that cannot be searched as a hotel destination.
@@ -358,7 +366,7 @@ final class RateHawkDestinationService
             : null;
 
         return [
-            'id' => 'region:' . $id,
+            'id' => 'region:'.$id,
             'type' => $this->normalizeType($type),
             'name' => mb_substr(trim($name), 0, 200),
             'country' => $countryCode !== null ? $this->countryName($countryCode, $language) : null,
@@ -382,10 +390,10 @@ final class RateHawkDestinationService
 
     private function countryName(string $countryCode, string $language): ?string
     {
-        if (!class_exists(Locale::class)) {
+        if (! class_exists(Locale::class)) {
             return null;
         }
-        $name = Locale::getDisplayRegion('-' . $countryCode, $language);
+        $name = Locale::getDisplayRegion('-'.$countryCode, $language);
 
         return is_string($name) && $name !== '' && $name !== $countryCode ? $name : null;
     }
@@ -395,7 +403,7 @@ final class RateHawkDestinationService
         $needle = mb_strtolower($query);
         $matches = [];
         foreach (self::LEGACY as $slug => $destination) {
-            if ($sandboxOnly && !$destination['sandbox']) {
+            if ($sandboxOnly && ! $destination['sandbox']) {
                 continue;
             }
             $haystacks = [mb_strtolower($destination['name']), $destination['name_ar'], $slug];
@@ -406,7 +414,7 @@ final class RateHawkDestinationService
                     break;
                 }
             }
-            if (!$hit) {
+            if (! $hit) {
                 continue;
             }
             $matches[] = [
@@ -439,69 +447,68 @@ final class RateHawkDestinationService
         ];
     }
 
-
     private function matchGeoNames(
-    string $query,
-    string $language,
-    int $limit
-): array {
-    $query = mb_strtolower(trim($query));
+        string $query,
+        string $language,
+        int $limit
+    ): array {
+        $query = mb_strtolower(trim($query));
 
-    if (mb_strlen($query) < 2) {
-        return [];
-    }
+        if (mb_strlen($query) < 2) {
+            return [];
+        }
 
-    $query = str_replace(
-        ['\\', '%', '_'],
-        ['\\\\', '\\%', '\\_'],
-        $query
-    );
+        $query = str_replace(
+            ['\\', '%', '_'],
+            ['\\\\', '\\%', '\\_'],
+            $query
+        );
 
-    $pattern = '%' . $query . '%';
-    $prefix = $query . '%';
+        $pattern = '%'.$query.'%';
+        $prefix = $query.'%';
 
-    return DB::table('rt_destinations')
-        ->where(function ($builder) use ($pattern) {
-            $builder
-                ->whereRaw('LOWER(name) LIKE ?', [$pattern])
-                ->orWhereRaw('LOWER(ascii_name) LIKE ?', [$pattern])
-                ->orWhereRaw('LOWER(country_name) LIKE ?', [$pattern])
-                ->orWhereRaw('LOWER(alternate_names) LIKE ?', [$pattern]);
-        })
-        ->orderByRaw(
-            'CASE
+        return DB::table('rt_destinations')
+            ->where(function ($builder) use ($pattern) {
+                $builder
+                    ->whereRaw('LOWER(name) LIKE ?', [$pattern])
+                    ->orWhereRaw('LOWER(ascii_name) LIKE ?', [$pattern])
+                    ->orWhereRaw('LOWER(country_name) LIKE ?', [$pattern])
+                    ->orWhereRaw('LOWER(alternate_names) LIKE ?', [$pattern]);
+            })
+            ->orderByRaw(
+                'CASE
                 WHEN LOWER(name) = ? THEN 0
                 WHEN LOWER(name) LIKE ? THEN 1
                 WHEN LOWER(ascii_name) LIKE ? THEN 1
                 WHEN LOWER(country_name) LIKE ? THEN 2
                 ELSE 3
             END',
-            [$query, $prefix, $prefix, $prefix]
-        )
-        ->orderByDesc('population')
-        ->limit($limit)
-        ->get()
-        ->map(function ($city) use ($language) {
-            $name = $city->name;
+                [$query, $prefix, $prefix, $prefix]
+            )
+            ->orderByDesc('population')
+            ->limit($limit)
+            ->get()
+            ->map(function ($city) use ($language) {
+                $name = $city->name;
 
-            if ($language === 'ar') {
-                foreach (explode(',', $city->alternate_names ?? '') as $alias) {
-                    if (preg_match('/^\p{Arabic}[\p{Arabic}\s\-]*$/u', $alias)) {
-                        $name = $alias;
-                        break;
+                if ($language === 'ar') {
+                    foreach (explode(',', $city->alternate_names ?? '') as $alias) {
+                        if (preg_match('/^\p{Arabic}[\p{Arabic}\s\-]*$/u', $alias)) {
+                            $name = $alias;
+                            break;
+                        }
                     }
                 }
-            }
 
-            return [
-                'id' => 'geoname:' . $city->geoname_id,
-                'type' => 'city',
-                'name' => $name,
-                'country' => $city->country_name,
-                'country_code' => $city->country_code,
-                'parent' => null,
-            ];
-        })
-        ->all();
-}
+                return [
+                    'id' => 'geoname:'.$city->geoname_id,
+                    'type' => 'city',
+                    'name' => $name,
+                    'country' => $city->country_name,
+                    'country_code' => $city->country_code,
+                    'parent' => null,
+                ];
+            })
+            ->all();
+    }
 }

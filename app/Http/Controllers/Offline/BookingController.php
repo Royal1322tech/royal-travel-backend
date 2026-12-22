@@ -12,7 +12,7 @@ final class BookingController extends Controller
     public function submit(Request $r, OfflineBooking $service)
     {
         $d = $r->validate(['quote_token' => 'required|uuid', 'accepted_total_minor' => 'required|integer|min:1', 'accepted_policy_version' => 'required|integer|min:1',
-            'payment_mode' => 'sometimes|string|in:pay_now,pay_later',
+            'payment_mode' => 'sometimes|string|in:pay_now,pay_later,bank_transfer',
             'customer_id' => 'required_without:customer|nullable|uuid|prohibits:customer', 'customer' => 'required_without:customer_id|nullable|array|prohibits:customer_id',
             'customer.first_name' => 'required_with:customer|string|max:100', 'customer.last_name' => 'required_with:customer|string|max:100',
             'customer.email' => 'nullable|email|max:254', 'customer.phone' => 'nullable|string|max:35',
@@ -21,7 +21,7 @@ final class BookingController extends Controller
             'guests.*.first_name' => 'required|string|max:100', 'guests.*.last_name' => 'required|string|max:100',
             'guests.*.guest_type' => 'required|in:adult,child', 'guests.*.room_index' => 'required|integer|between:0,8',
             'guests.*.age' => 'required_if:guests.*.guest_type,child|nullable|integer|between:0,17',
-            'guests.*.is_lead' => 'required|boolean']);
+            'guests.*.nationality_code' => 'nullable|string|size:2', 'guests.*.is_lead' => 'required|boolean']);
         $key = $r->header('Idempotency-Key');
         validator(['key' => $key], ['key' => 'required|string|min:16|max:100|regex:/\A[A-Za-z0-9_-]+\z/'])->validate();
 
@@ -38,7 +38,7 @@ final class BookingController extends Controller
     public function index()
     {
         return view('admin.offline.bookings', ['rows' => DB::table('rt_offline_bookings as d')->join('rt_bookings as b', 'b.id', '=', 'd.booking_id')
-            ->select('b.booking_no', 'd.*')->orderByDesc('d.created_at')->paginate(25)]);
+            ->join('rt_companies as c', 'c.id', '=', 'b.company_id')->select('b.booking_no', 'c.legal_name as company_name', 'd.*')->orderByDesc('d.created_at')->paginate(25)]);
     }
 
     public function show(string $booking, OfflineBooking $service)

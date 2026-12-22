@@ -3,6 +3,7 @@
 namespace App\Services\Finance;
 
 use App\Exceptions\DeferredPaymentException;
+use App\Services\Notifications\BusinessNotificationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -40,7 +41,11 @@ final class B2BWalletReservationService
                 ]);
             }
 
-            if ($booking->status !== 'draft') {
+            $approvedOfflineTransfer = $booking->source === 'offline' && $booking->status === 'pending'
+                && DB::table('rt_offline_bookings')->where('booking_id', $bookingId)->where('payment', 'awaiting_transfer')->exists()
+                && DB::table('rt_wallet_topup_requests')->where('booking_id', $bookingId)->where('company_id', $companyId)
+                    ->where('status', 'approved')->where('wallet_credit_cents', $amountCents)->exists();
+            if ($booking->status !== 'draft' && ! $approvedOfflineTransfer) {
                 throw ValidationException::withMessages([
                     'booking' => 'Only a validated draft booking can reserve wallet funds.',
                 ]);
@@ -69,6 +74,7 @@ final class B2BWalletReservationService
                 'wallet_reserved_cents' => $reserved + $amountCents,
                 'updated_at' => now(),
             ]);
+
             return $this->result('held', $bookingId, $amountCents, false);
         }, 3);
     }
@@ -112,7 +118,7 @@ final class B2BWalletReservationService
 
     private function recordCapture(string $companyId, string $bookingId, int $amountCents, int $walletAfter, object $account, int $actorId): void
     {
-        $reference = 'booking:' . $bookingId . ':wallet:capture';
+        $reference = 'booking:'.$bookingId.':wallet:capture';
         DB::table('rt_b2b_finance_entries')->insert([
             'id' => (string) Str::uuid(),
             'company_id' => $companyId,
@@ -123,11 +129,11 @@ final class B2BWalletReservationService
             'used_after_cents' => (int) $account->credit_used_cents,
             'frozen_after' => (bool) $account->credit_frozen,
             'reference' => $reference,
-            'reason' => 'Wallet payment for confirmed hotel booking ' . $bookingId,
+            'reason' => 'Wallet payment for confirmed hotel booking '.$bookingId,
             'actor_id' => $actorId,
             'created_at' => now(),
         ]);
-        \App\Services\Notifications\BusinessNotificationService::finance($companyId, 'wallet_booking_capture', $amountCents, $reference, $bookingId);
+        BusinessNotificationService::finance($companyId, 'wallet_booking_capture', $amountCents, $reference, $bookingId);
     }
 
     public function capture(string $bookingId): array
@@ -165,7 +171,7 @@ final class B2BWalletReservationService
             }
             $newWallet = $wallet - $amountCents;
             $newReserved = $reserved - $amountCents;
-            $reference = 'booking:' . $bookingId . ':wallet:capture';
+            $reference = 'booking:'.$bookingId.':wallet:capture';
             $exists = DB::table('rt_b2b_finance_entries')
                 ->where('company_id', $companyId)->where('reference', $reference)->exists();
             if ($exists) {
@@ -182,6 +188,7 @@ final class B2BWalletReservationService
             ]);
             $this->recordCapture($companyId, $bookingId, $amountCents, $newWallet, $account,
                 (int) DB::table('rt_orders')->where('id', $booking->order_id)->value('created_by'));
+
             return $this->result('captured', $bookingId, $amountCents, false);
         }, 3);
     }
@@ -205,7 +212,7 @@ final class B2BWalletReservationService
             if ($reservation->state !== 'held') {
                 throw ValidationException::withMessages(['booking' => 'Captured funds cannot be released as a hold.']);
             }
-            if (!in_array($booking->status, ['failed', 'cancelled'], true)) {
+            if (! in_array($booking->status, ['failed', 'cancelled'], true)) {
                 throw ValidationException::withMessages([
                     'booking' => 'Release requires a persisted definitive failed/cancelled booking status.',
                 ]);
@@ -222,6 +229,7 @@ final class B2BWalletReservationService
                 'state' => 'released',
                 'released_at' => now(),
             ]);
+
             return $this->result('released', $bookingId, $amountCents, false);
         }, 3);
     }
@@ -235,15 +243,16 @@ final class B2BWalletReservationService
     private function validateBooking(object $booking): string
     {
         if ($booking->channel !== 'b2b' || $booking->service_type !== 'hotel'
-            || !$booking->company_id || trim((string) $booking->currency) !== 'USD'
+            || ! $booking->company_id || trim((string) $booking->currency) !== 'USD'
             || $booking->approved_total === null) {
             throw ValidationException::withMessages(['booking' => 'Not an approved USD B2B hotel booking.']);
         }
         $order = DB::table('rt_orders')->where('id', $booking->order_id)->first();
-        if (!$order || $order->company_id !== $booking->company_id
+        if (! $order || $order->company_id !== $booking->company_id
             || $order->channel !== 'b2b' || trim((string) $order->currency) !== 'USD') {
             throw ValidationException::withMessages(['booking' => 'Booking/order company or channel mismatch.']);
         }
+
         return (string) $booking->company_id;
     }
 
@@ -267,12 +276,14 @@ final class B2BWalletReservationService
             if ($row->status !== 'active') {
                 throw ValidationException::withMessages(['wallet' => 'Balance account is not active.']);
             }
+
             return (string) $row->id;
         }
         $id = (string) Str::uuid();
         DB::table('rt_balance_accounts')->insert([
             'id' => $id, 'company_id' => $companyId, 'currency' => 'USD', 'status' => 'active',
         ]);
+
         return $id;
     }
 
@@ -283,6 +294,7 @@ final class B2BWalletReservationService
         if ($rows->count() > 1) {
             throw new LogicException('Multiple financial reservations exist for this booking.');
         }
+
         return $rows->first();
     }
 
@@ -294,14 +306,14 @@ final class B2BWalletReservationService
             throw new LogicException('Wallet reservation does not match the booking amount/type.');
         }
         $balance = DB::table('rt_balance_accounts')->where('id', $reservation->balance_account_id)->first();
-        if (!$balance || $balance->company_id !== $companyId || trim((string) $balance->currency) !== 'USD') {
+        if (! $balance || $balance->company_id !== $companyId || trim((string) $balance->currency) !== 'USD') {
             throw new LogicException('Wallet reservation belongs to another company.');
         }
     }
 
     private function dollarsToCents(string $amount): int
     {
-        if (!preg_match('/^(0|[1-9][0-9]*)(?:\.([0-9]{1,6}))?$/', $amount, $m)) {
+        if (! preg_match('/^(0|[1-9][0-9]*)(?:\.([0-9]{1,6}))?$/', $amount, $m)) {
             throw ValidationException::withMessages(['amount' => 'Invalid USD amount.']);
         }
         $fraction = str_pad($m[2] ?? '', 6, '0');
@@ -316,12 +328,13 @@ final class B2BWalletReservationService
         if ($cents <= 0 || $cents > self::MAX_CENTS) {
             throw ValidationException::withMessages(['amount' => 'USD amount out of range.']);
         }
+
         return $cents;
     }
 
     private function centsToDollars(int $cents): string
     {
-        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+        return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
     private function result(string $state, string $bookingId, int $amountCents, bool $idempotent): array
