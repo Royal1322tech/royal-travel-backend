@@ -6,6 +6,7 @@ use App\Services\Bookings\BookingCancellationService;
 use App\Services\Bookings\Deferred\DeferredPaymentExpiry;
 use App\Services\Bookings\Deferred\DeferredPaymentOutbox;
 use App\Services\Bookings\Deferred\DeferredPayments;
+use App\Services\Hotels\RateHawkBookingOrchestrator;
 use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -107,6 +108,59 @@ final class DeferredPaymentConcurrencyTest extends TestCase
         $this->assertSame($captures, DB::table('rt_b2b_invoice_mail_deliveries')->where('booking_id', $booking)->count());
 
         return $row->state;
+    }
+
+    public function test_interrupted_status_worker_excludes_other_polls_and_recovers_on_a_new_connection(): void
+    {
+        $company = $this->company();
+        [$user, $token] = $this->member($company, 'company_admin');
+        $booking = $this->submitDraft($user, $token, $company, $this->freeRate($this->cutoff()), 'pay_now')
+            ->assertCreated()->json('booking_id');
+        $this->supplier(['finish' => fn () => throw new \RuntimeException('Simulated Finish timeout')]);
+        $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/confirm", ['accept_price' => true])
+            ->assertStatus(409)->assertJsonPath('confirmation_state', 'finish_unknown');
+
+        $this->freezeTime();
+        DB::disconnect();
+        $pid = pcntl_fork();
+        $this->assertNotSame(-1, $pid);
+        if ($pid === 0) {
+            $this->supplier(['status' => function () {
+                touch($this->dir.'/poll-started');
+                sleep(20);
+                return self::OK;
+            }]);
+            try {
+                app(RateHawkBookingOrchestrator::class)->reconcile($booking);
+            } finally {
+                posix_kill(getmypid(), SIGKILL);
+            }
+        }
+
+        $calls = $this->supplier([]);
+        $flow = app(RateHawkBookingOrchestrator::class);
+        try {
+            $until = microtime(true) + 10;
+            while (!is_file($this->dir.'/poll-started') && microtime(true) < $until) {
+                usleep(10000);
+            }
+            $this->assertFileExists($this->dir.'/poll-started');
+            // Even when due, an in-flight call owns the booking.
+            $this->travel(6)->seconds(fn () => $this->assertSame('processing', $flow->reconcile($booking)['status']));
+            $this->assertSame([], $calls->calls);
+        } finally {
+            posix_kill($pid, SIGKILL);
+            pcntl_waitpid($pid, $status);
+        }
+        $this->assertSame('processing', $flow->reconcile($booking)['status']);
+        $this->assertSame([], $calls->calls);
+        $this->assertDatabaseHas('rt_supplier_booking_attempts', ['booking_id' => $booking, 'status_poll_count' => 1]);
+        $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $booking, 'state' => 'held']);
+        $this->travel(5)->seconds();
+        $this->assertSame('ok', $flow->reconcile($booking)['status']);
+        $this->assertSame(['status'], $calls->calls);
+        $this->assertDatabaseHas('rt_supplier_booking_attempts', ['booking_id' => $booking, 'status_poll_count' => 2, 'state' => 'confirmed']);
+        $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $booking, 'state' => 'captured']);
     }
 
     public function test_two_payments_debit_once(): void

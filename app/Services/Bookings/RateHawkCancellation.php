@@ -18,6 +18,7 @@ final class RateHawkCancellation {
   return $key;
  }
  public function info(string $key): array {
+  \App\Services\Hotels\RateHawkBookingPoll::claimOrderInfo($key);
   $r=$this->client->post('/api/b2b/v3/hotel/order/info/',['ordering'=>['ordering_type'=>'desc','ordering_by'=>'created_at'],'search'=>['partner_order_ids'=>[$key]],'pagination'=>['page_size'=>10,'page_number'=>1],'language'=>'en'],60);
   if(($r['status']??null)!=='ok')throw new \RuntimeException('Supplier lookup failed');
   foreach($r['data']['orders']??[] as $o)if(($o['partner_data']['order_id']??null)===$key)return $o;
