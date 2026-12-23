@@ -231,8 +231,11 @@ final class CancellationActivity
             [$subject, $body, $html] = in_array($row->event, ['admin_action_required', 'admin_action_reminder'], true)
                 ? $this->internalMessage($row, $details)
                 : $this->customerMessage($row, $details);
-            $send = function ($message) use ($recipient, $subject, &$attempted): void {
+            $send = function ($message) use ($recipient, $subject, $html, &$attempted): void {
                 $message->to($recipient)->subject($subject);
+                if ($html) {
+                    RoyalDocumentLogo::embed($message);
+                }
                 $attempted = true;
             };
             $result = $html ? Mail::html($body, $send) : Mail::raw($body, $send);
@@ -286,6 +289,7 @@ final class CancellationActivity
         $invoice = DB::table('rt_invoices')->where('order_id', $request->order_id)->where('company_id', $request->company_id)
             ->where('invoice_no', 'INV-' . $request->booking_no)->where('status', 'issued')->whereNotNull('issued_at')
             ->first(['total', 'currency']);
+        $fields['company_name'] = BookingCompanyName::resolve($request->booking_id)['company_name'];
         $fields['customer_total'] = $invoice ? bcadd((string) $invoice->total, '0', 2) : null;
         $fields['currency'] = $invoice ? trim($invoice->currency) : null;
         $fields['status'] = $request->status;

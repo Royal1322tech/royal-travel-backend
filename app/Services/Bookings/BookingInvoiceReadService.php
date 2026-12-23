@@ -42,7 +42,6 @@ final class BookingInvoiceReadService
                 'room' => $guest->room_index === null ? null : (int) $guest->room_index + 1,
             ])->all();
         $customer=DB::table('rt_customers')->where('id',$b->customer_id)->where('company_id',$b->company_id)->first(['first_name','last_name']);
-        $company=DB::table('rt_companies')->where('id',$b->company_id)->value('legal_name');
         $brand = app(BookingDocumentBranding::class)->resolve($b->id);
         return [
             'branding' => ['company_name' => $brand['company_name'], 'logo_available' => $brand['logo_data_uri'] !== null],
@@ -53,7 +52,8 @@ final class BookingInvoiceReadService
             'booking_id' => $b->id,
             'booking_no' => $b->booking_no,
             'booking_status' => $b->status,
-            'company_name' => $company,
+            'company_name' => $brand['company_name'],
+            'company_legal_name' => $brand['company_legal_name'],
             'customer_name' => $customer ? trim($customer->first_name.' '.$customer->last_name) : null,
             'hotel_name' => $hotelName,
             'guests' => $guests,

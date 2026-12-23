@@ -1,6 +1,7 @@
 <?php
 namespace App\Services\Bookings;
 use App\Services\Suppliers\RateHawk\RateHawkClient;
+use App\Services\Hotels\RateHawkSandboxScenario;
 use Illuminate\Support\Facades\DB;
 final class RateHawkCancellation {
  public function __construct(private RateHawkClient $client) {}
@@ -10,7 +11,11 @@ final class RateHawkCancellation {
   $env=DB::table('rt_ratehawk_booking_offer_contexts')->where('booking_id',$id)->value('environment');
   abort_unless($env==='sandbox',409,'Booking sandbox environment not verified');
   $key=DB::table('rt_supplier_booking_attempts')->where('booking_id',$id)->where('operation','ratehawk_hotel_booking')->where('state','confirmed')->latest('attempt_no')->value('request_key');
-  abort_unless(is_string($key)&&strlen($key)>=3,409,'Supplier reference missing');return $key;
+  abort_unless(is_string($key)&&strlen($key)>=3,409,'Supplier reference missing');
+  if (RateHawkSandboxScenario::tryFrom(explode('_', $key, 2)[1] ?? '') !== null) {
+   RateHawkSandboxScenario::assertOrderId($key);
+  }
+  return $key;
  }
  public function info(string $key): array {
   $r=$this->client->post('/api/b2b/v3/hotel/order/info/',['ordering'=>['ordering_type'=>'desc','ordering_by'=>'created_at'],'search'=>['partner_order_ids'=>[$key]],'pagination'=>['page_size'=>10,'page_number'=>1],'language'=>'en'],60);

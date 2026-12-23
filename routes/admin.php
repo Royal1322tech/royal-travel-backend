@@ -508,3 +508,11 @@ Route::prefix('admin/contact-enquiries')->name('admin.contact-enquiries.')
     });
 
 require __DIR__.'/offline_admin.php';
+
+Route::prefix('admin/amendments')->name('admin.amendments.')->middleware(['auth', 'admin.permission:bookings.view'])->group(function () {
+    $controller = \App\Http\Controllers\Admin\BookingAmendmentController::class;
+    Route::get('/', [$controller, 'index'])->name('index');
+    Route::get('/{amendment}', [$controller, 'show'])->whereUuid('amendment')->name('show');
+    Route::post('/{amendment}', [$controller, 'action'])->whereUuid('amendment')
+        ->middleware(['admin.permission:bookings.manage', 'throttle:10,1,admin-amendments:'])->name('action');
+});

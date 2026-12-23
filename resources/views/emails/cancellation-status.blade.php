@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><body style="font:16px Arial,sans-serif;color:#142744">
+    <img src="cid:{{ \App\Services\Bookings\RoyalDocumentLogo::CID }}" width="132" height="88" alt="Royal Vacation">
     <h1>Royal Vacation</h1>
     <h2>{{ $label }}</h2>
     <p>Booking <strong>{{ $fields['reference'] }}</strong></p>
@@ -19,6 +20,7 @@
         <p>Open the booking, review the updated cancellation terms and accept them to proceed.</p>
     @endif
     <dl>
+        @if(($fields['company_name'] ?? null) !== null)<dt>Company</dt><dd>{{ $fields['company_name'] }}</dd>@endif
         @foreach(['hotel'=>'Hotel','check_in'=>'Check-in','check_out'=>'Check-out','free_until'=>'Free cancellation until','deadline'=>'Royal cancellation deadline (UTC)','status'=>'Cancellation status'] as $key => $title)
             @if(($fields[$key] ?? null) !== null)<dt>{{ $title }}</dt><dd>{{ str_replace('_', ' ', $fields[$key]) }}</dd>@endif
         @endforeach

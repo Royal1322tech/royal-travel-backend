@@ -61,6 +61,9 @@ return [
         'api_key' => env('RATEHAWK_API_KEY'),
          'allow_sandbox_finish' => env('RATEHAWK_ALLOW_SANDBOX_FINISH', false),
 
+        'certification_scenarios' => env('RATEHAWK_CERTIFICATION_SCENARIOS', false),
+        'certification_operator_ids' => array_map('trim', explode(',', (string) env('RATEHAWK_CERTIFICATION_OPERATOR_IDS', ''))),
+
         // The ONLY address sent to RateHawk as user.email (B2B and Admin bookings). RateHawk's own
         // booking/cancellation emails show the supplier net price, so they must reach a Royal-owned
         // mailbox only, never an agency or end customer. Required: bookings stop with 503 when unset.

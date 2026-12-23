@@ -8,8 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * Local hotel catalogue (rt_hotels + rt_supplier_hotels) built ONLY from RateHawk
- * hotel/info content that was already fetched or cached. It never calls the supplier.
+ * Local hotel catalogue (rt_hotels + rt_supplier_hotels) populated from locally available RateHawk
+ * static content. It never calls the supplier.
  *
  * Used by "Search by hotel name" (suggest) and "Search on map" (coordinates for the
  * hids returned by one serp/geo search).
@@ -27,7 +27,7 @@ final class HotelCatalogService
      * Idempotent upsert of one hotel's content. Returns the rt_hotels id, or null when the
      * content is unusable or the RATEHAWK supplier row does not exist.
      */
-    public function persist(int|string $hid, string $language, array $content): ?string
+    public function persist(int|string $hid, string $language, array $content, bool $partial = false): ?string
     {
         $hid = trim((string) $hid);
         $language = $language === 'ar' ? 'ar' : 'en';
@@ -61,8 +61,12 @@ final class HotelCatalogService
             'country_code' => $country,
         ], fn ($value) => $value !== null);
         // Coordinates are cleared together when the supplier no longer sends valid ones.
-        $values += ['latitude' => $latitude, 'longitude' => $longitude];
-        $values['status'] = $closed ? 'inactive' : 'active';
+        if (!$partial || (isset($content['latitude']) && isset($content['longitude']))) {
+            $values += ['latitude' => $latitude, 'longitude' => $longitude];
+        }
+        if (!$partial || $closed || isset($content['is_closed'], $content['deleted'])) {
+            $values['status'] = $closed ? 'inactive' : 'active';
+        }
         $values['updated_at'] = now();
         $values["name_{$language}"] = $name;
         if (($address = self::text($content['address'] ?? null, 2000)) !== null) {

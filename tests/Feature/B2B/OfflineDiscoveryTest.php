@@ -70,6 +70,8 @@ final class OfflineDiscoveryTest extends TestCase
             ->assertJsonPath('data', [])->assertJsonPath('offline_properties.0', $hotel);
         $this->getJson(self::NAME.'?q=outside+sandbox')->assertOk()->assertJsonPath('data', []);
         $this->getJson(self::NAME.'?q=%25%25')->assertOk()->assertJsonPath('data', []);
+        $this->getJson(self::DESTINATION.'?q=Moscow')->assertOk()->assertJsonPath('data.0.id', 'moscow')
+            ->assertJsonPath('data.0.type', 'city');
         Http::assertNothingSent();
     }
 

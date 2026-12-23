@@ -34,14 +34,15 @@ final class RateHawkBookingOrchestrator
      * Reserve company funds and persist a stable supplier identifier.
      * Must be called only after server-side price/occupancy/tenant checks.
      */
-    public function prepare(string $bookingId): array
+    public function prepare(string $bookingId, ?RateHawkSandboxScenario $scenario = null): array
     {
-        return DB::transaction(function () use ($bookingId): array {
+        return DB::transaction(function () use ($bookingId, $scenario): array {
             $booking = Booking::query()->whereKey($bookingId)->lockForUpdate()->firstOrFail();
             $this->assertB2BHotel($booking);
 
             $existing = $this->attempt($bookingId);
             if ($existing !== null) {
+                abort_if($scenario && !$scenario->matches((string) $existing->request_key), 409, 'Supplier attempt already prepared.');
                 return $this->snapshot($existing);
             }
             if ($booking->status !== 'draft') {
@@ -57,7 +58,7 @@ final class RateHawkBookingOrchestrator
             } else {
                 $this->wallet->reserve($bookingId);
             }
-            $partnerOrderId = (string) Str::uuid();
+            $partnerOrderId = $scenario?->generateOrderId() ?? (string) Str::uuid();
             $attempt = new SupplierBookingAttempt();
             $attempt->id = (string) Str::uuid();
             $attempt->booking_id = $bookingId;

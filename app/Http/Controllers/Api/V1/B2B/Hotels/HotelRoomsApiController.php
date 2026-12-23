@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\B2B\Hotels;
 
 use App\Http\Controllers\Controller;
+use App\Services\Bookings\BookingCheckoutQuote;
 use App\Services\Hotels\RateHawkHotelContentService;
 use App\Services\Hotels\RateHawkHotelpageService;
 use App\Services\Hotels\RateHawkPublicHotelProjector;
@@ -98,8 +99,10 @@ final class HotelRoomsApiController extends Controller
     private function quote(
         array $normalized,
         string $currency,
-        string $companyId
+        string $companyId,
+        ?array &$settlement = null
     ): array {
+        $settlement = null;
         $unavailable = [
             'verified' => false,
             'selling_price' => null,
@@ -128,15 +131,16 @@ final class HotelRoomsApiController extends Controller
                 return $unavailable;
             }
 
-            $quote = app(
+            $priced = app(
                 HotelCurrencyQuoteService::class
-            )->quoteVerifiedUsd(
+            )->quoteWithSettlement(
                 (string) $resolved['amount'],
                 'b2b',
                 $currency,
                 $companyId
             );
 
+            $quote = $priced['public'];
             if (
                 !isset(
                     $quote['customer_selling_price'],
@@ -147,6 +151,7 @@ final class HotelRoomsApiController extends Controller
                 return $unavailable;
             }
 
+            $settlement = $priced['settlement'];
             return [
                 'verified' => true,
                 'selling_price' =>
@@ -546,10 +551,12 @@ foreach ($priceGroups as $cacheKey => $prices) {
             $result['rate']
         );
 
+        $settlement = null;
         $price = $this->quote(
             $normalized,
             $selection['currency'],
-            $companyId
+            $companyId,
+            $settlement
         );
 
         abort_unless(
@@ -557,6 +564,9 @@ foreach ($priceGroups as $cacheKey => $prices) {
             409,
             'Rechecked room price is not verified.'
         );
+
+        $checkout = BookingCheckoutQuote::fromReview($price, $settlement);
+        abort_unless($checkout['snapshot'] !== null, 409, 'Checkout quote unavailable.');
 
         $priceChanged = (bool) (
             $result['price_changed'] ?? false
@@ -574,6 +584,7 @@ foreach ($priceGroups as $cacheKey => $prices) {
                 'search' => $selection['search'],
                 'rate' => $result['rate'],
                 'price' => $price,
+                'settlement' => $settlement, // Private: never include in the response.
                 'price_changed' => $priceChanged,
                 'hotelpage_book_hash' => $hash,
                 'prebook_verified_at' => now()->toIso8601String(),
@@ -593,6 +604,7 @@ foreach ($priceGroups as $cacheKey => $prices) {
             'room_name' =>
                 $normalized['room']['name'] ?? null,
             'price' => $price,
+            'checkout' => BookingCheckoutQuote::publicData((object) $checkout['snapshot']),
             'booking_enabled' => false,
             'message' => $priceChanged
                 ? 'Price changed; review the new quote.'

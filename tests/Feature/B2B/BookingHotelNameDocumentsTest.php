@@ -61,7 +61,7 @@ final class BookingHotelNameDocumentsTest extends TestCase
     }
 
     /** Draft → (hook) → confirm (invoice + voucher rendered and emailed) → cancel (customer email). */
-    private function bookConfirmCancel(?\Closure $afterDraft = null): array
+    private function bookConfirmCancel(?\Closure $afterDraft = null, ?\Closure $afterConfirm = null): array
     {
         $company = $this->company();
         [$user, $token] = $this->member($company, 'company_admin');
@@ -81,19 +81,26 @@ final class BookingHotelNameDocumentsTest extends TestCase
         $this->app->forgetInstance(\App\Services\Suppliers\RateHawk\RateHawkClient::class);
         $voucherJson = $this->withToken($token)->getJson("/api/v1/b2b/bookings/$booking/voucher")->assertOk()->json('data');
 
+        if ($afterConfirm) {
+            $afterConfirm($booking, $company, $token);
+        }
+
         $quote = $this->withToken($token)->postJson("/api/v1/b2b/bookings/$booking/cancellation-preview")->assertOk()->json('data');
         $this->postJson("/api/v1/b2b/bookings/$booking/cancel", ['reason' => 'Test cancellation',
             'preview_token' => $quote['preview_token'], 'accept_cancellation_terms' => true])->assertAccepted();
         $this->travel(3)->minutes();
         $this->artisan('royal:reconcile-cancellations')->assertSuccessful();
 
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/content/v1/'));
         $messages = Mail::mailer()->getSymfonyTransport()->messages()->map(fn ($mail) => $mail->getOriginalMessage());
         $confirmation = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Travel booking confirmed'));
         $this->assertCount(1, $confirmation);
-        $this->assertCount(2, $confirmation->first()->getAttachments(), 'invoice and voucher PDFs attached');
+        $this->assertCount(3, $confirmation->first()->getAttachments(), 'invoice and voucher PDFs attached');
         $cancelled = $messages->filter(fn ($m) => str_starts_with($m->getSubject(), 'Royal Vacation | Booking cancelled |'));
         $this->assertCount(1, $cancelled);
-        $this->assertCount(1, $this->rendered['invoices.booking'], 'invoice PDF rendered once');
+        if ($afterConfirm === null) {
+            $this->assertCount(1, $this->rendered['invoices.booking'], 'invoice PDF rendered once');
+        }
         $this->assertNotEmpty($this->rendered['invoices.voucher'], 'voucher PDF rendered');
 
         return [
@@ -175,6 +182,60 @@ final class BookingHotelNameDocumentsTest extends TestCase
         $this->assertNull($result['invoice']);
         $this->assertNull($result['voucher_json']);
         $this->assertStringNotContainsString('<dt>Hotel</dt>', $result['cancellation_email']);
+    }
+
+    public function test_company_rename_updates_confirmation_attachments_downloads_and_cancellation(): void
+    {
+        $result = $this->bookConfirmCancel(function (string $booking): void {
+            $company = DB::table('rt_bookings')->where('id', $booking)->value('company_id');
+            DB::table('rt_companies')->where('id', $company)->update(['display_name' => 'Confirmation Brand']);
+        }, function (string $booking, string $company, string $token): void {
+            $companyRow = DB::table('rt_companies')->where('id', $company)->first();
+            $url = "/api/v1/b2b/bookings/$booking";
+            $before = $this->withToken($token)->getJson("$url/invoice")->assertOk()
+                ->assertJsonPath('data.company_name', 'Confirmation Brand')->json('data');
+            $this->assertSame('Confirmation Brand', $this->rendered['invoices.booking'][0]['company_name']);
+            $this->assertSame('Confirmation Brand', $this->rendered['invoices.voucher'][0]['company_name']);
+            $wallet = DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->first();
+            $ledger = DB::table('rt_b2b_finance_entries')->where('company_id', $company)->get()->all();
+
+            foreach (['', null, '  ', 'Updated Brand'] as $name) {
+                if ($name === 'Updated Brand') {
+                    $this->patchJson('/api/v1/b2b/me', ['display_name' => $name])->assertOk();
+                } else {
+                    DB::table('rt_companies')->where('id', $company)->update(['display_name' => $name]);
+                }
+                $expected = trim($name ?? '') === '' ? $companyRow->legal_name : $name;
+                $invoice = $this->getJson("$url/invoice")->assertOk()
+                    ->assertJsonPath('data.company_name', $expected)
+                    ->assertJsonPath('data.branding.company_name', $expected)
+                    ->assertJsonPath('data.company_legal_name', $companyRow->legal_name)->json('data');
+                $this->assertSame(array_diff_key($before, array_flip(['company_name', 'branding'])),
+                    array_diff_key($invoice, array_flip(['company_name', 'branding'])));
+                $this->getJson("$url/voucher")->assertOk()->assertJsonPath('data.company_name', $expected)
+                    ->assertJsonPath('data.branding.company_name', $expected);
+                foreach (['invoice' => 'invoices.booking', 'voucher' => 'invoices.voucher'] as $type => $view) {
+                    $pdf = $this->get("$url/$type/download")->assertOk();
+                    $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+                    $data = end($this->rendered[$view]);
+                    $this->assertSame($expected, $data['company_name']);
+                    $this->assertStringContainsString(e($expected), view($view, ['invoice' => $data])->render());
+                }
+            }
+
+            $this->assertEquals($wallet, DB::table('rt_b2b_finance_accounts')->where('company_id', $company)->first());
+            $this->assertEquals($ledger, DB::table('rt_b2b_finance_entries')->where('company_id', $company)->get()->all());
+            $this->assertSame($companyRow->legal_name, DB::table('rt_companies')->where('id', $company)->value('legal_name'));
+            [, $otherToken] = $this->member($this->company(), 'company_admin');
+            $this->app['auth']->forgetGuards();
+            foreach (['invoice', 'voucher'] as $type) {
+                $this->withToken($otherToken)->getJson("$url/$type")->assertNotFound();
+                $this->get("$url/$type/download")->assertNotFound();
+            }
+            $this->app['auth']->forgetGuards();
+        });
+
+        $this->assertStringContainsString('<dt>Company</dt><dd>Updated Brand</dd>', $result['cancellation_email']);
     }
 
     public function test_capture_never_calls_the_supplier_and_tolerates_bad_input(): void

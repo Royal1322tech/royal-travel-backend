@@ -212,7 +212,7 @@ final class DeferredPaymentTest extends TestCase
         $this->assertSame(['captured'], DB::table('rt_financial_reservations')->where('booking_id', $booking)->pluck('state')->all());
         $this->assertSame(1, DB::table('rt_loyalty_entries')->where('dedupe_key', "earn:$booking")->count());
 
-        $withDocuments = array_filter($this->sentMail, fn ($m) => count($m->getAttachments()) === 2);
+        $withDocuments = array_filter($this->sentMail, fn ($m) => count($m->getAttachments()) === 3);
         $this->assertCount(1, $withDocuments);
         $this->assertSame('sent', DB::table('rt_b2b_invoice_mail_deliveries')->where('booking_id', $booking)->value('state'));
         $sent = count($this->sentMail);

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\B2B\Bookings;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Bookings\Models\SupplierBookingAttempt;
+use App\Services\Bookings\BookingCheckoutQuote;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -155,6 +156,7 @@ final class BookingReadController extends Controller
                 $join->on('c.id', '=', 'b.customer_id')->where('c.company_id', '=', $companyId);
             })
             ->leftJoinSub($latestSnapshot, 'p', 'p.booking_id', '=', 'b.id')
+            ->leftJoin('rt_booking_checkout_quotes as q', 'q.booking_id', '=', 'b.id')
             ->where('b.company_id', $companyId)
             ->where('b.channel', 'b2b')
             ->where(fn ($q)=>$q->whereNull('b.source')->orWhere('b.source','!=','offline')->orWhere('o.created_by',auth()->id()))
@@ -164,12 +166,13 @@ final class BookingReadController extends Controller
                 'h.check_in', 'h.check_out', 'h.rooms_count',
                 'c.id as customer_id', 'c.first_name as customer_first_name', 'c.last_name as customer_last_name',
                 'p.customer_total', 'p.price_currency',
+                'q.currency as checkout_currency', 'q.amount_minor as checkout_amount_minor', 'q.wallet_amount_minor as checkout_wallet_amount_minor',
             ]);
     }
 
     private function summary(object $row): array
     {
-        return (($row->source ?? null)==='offline' ? ['source'=>'offline'] : []) + [
+        $summary = (($row->source ?? null)==='offline' ? ['source'=>'offline'] : []) + [
             'booking_id' => $row->id,
             'booking_no' => $row->booking_no,
             'order_no' => $row->order_no,
@@ -189,5 +192,13 @@ final class BookingReadController extends Controller
             'created_at' => $row->created_at,
             'updated_at' => $row->updated_at,
         ];
+        if ($row->checkout_currency !== null) {
+            $summary['checkout'] = BookingCheckoutQuote::publicData((object) [
+                'currency' => $row->checkout_currency,
+                'amount_minor' => $row->checkout_amount_minor,
+                'wallet_amount_minor' => $row->checkout_wallet_amount_minor,
+            ]);
+        }
+        return $summary;
     }
 }
