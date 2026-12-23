@@ -31,6 +31,9 @@ final class RateHawkSandboxScenarioTest extends TestCase
     #[DataProvider('scenarios')]
     public function test_reference_is_unique_and_reused_across_the_flow(string $scenario): void
     {
+        // Exercise supplier polling independently of the HTTP endpoint rate limiter.
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+        $this->freezeTime();
         $company = $this->company();
         [$user, $token] = $this->member($company);
         config(['services.ratehawk.certification_operator_ids' => [(string) $user->id]]);
@@ -41,8 +44,11 @@ final class RateHawkSandboxScenarioTest extends TestCase
             $url = "/api/v1/b2b/bookings/$booking/confirm";
             $this->assertTrue(Str::isUuid($booking));
             $processing = ['status' => 'processing'];
+            $terminal = $scenario === 'unknown_success'
+                ? ['status' => 'ok']
+                : ['status' => 'error', 'error' => $scenario === 'unknown_soldout' ? 'soldout' : 'book_limit'];
             $supplier = $this->fakeSupplier(['form' => ['echo-form'], 'finish' => [['status' => 'ok']],
-                'status' => [$processing, $processing]], $supplierOrder);
+                'status' => [$processing, $processing, $terminal]], $supplierOrder);
             $body = ['accept_price' => true, 'certification_scenario' => $scenario];
             $this->withToken($token)->postJson($url, $body)->assertOk();
             $attempt = DB::table('rt_supplier_booking_attempts')->where('booking_id', $booking)->sole();
@@ -57,7 +63,20 @@ final class RateHawkSandboxScenarioTest extends TestCase
             }
             config(['services.ratehawk.certification_scenarios' => false]);
             $this->postJson($url, ['accept_price' => true])->assertOk();
+            $this->assertSame(['form', 'finish', 'status'], array_column($supplier->calls, 0));
+            $this->travel(6)->seconds();
+            $this->postJson($url, ['accept_price' => true])->assertOk()->assertJsonPath('confirmation_state', 'processing');
             $this->assertSame(['form', 'finish', 'status', 'status'], array_column($supplier->calls, 0));
+            $this->postJson($url, ['accept_price' => true])->assertOk();
+            $this->assertCount(4, $supplier->calls);
+            $this->travel(6)->seconds();
+            $state = $scenario === 'unknown_success' ? 'confirmed' : 'failed';
+            $this->postJson($url, ['accept_price' => true])->assertOk()->assertJsonPath('status', $state);
+            $this->travel(6)->seconds();
+            $this->postJson($url, ['accept_price' => true])->assertOk()->assertJsonPath('status', $state);
+            app(\App\Services\Hotels\RateHawkBookingOrchestrator::class)->reconcile($booking);
+            $this->artisan('bookings:reconcile-b2b-hotels')->assertSuccessful();
+            $this->assertSame(['form', 'finish', 'status', 'status', 'status'], array_column($supplier->calls, 0));
             foreach ($supplier->calls as [$kind, $payload]) {
                 $this->assertSame($id, ($kind === 'finish' ? $payload['partner'] : $payload)['partner_order_id']);
             }
@@ -79,7 +98,7 @@ final class RateHawkSandboxScenarioTest extends TestCase
             config(['services.ratehawk.environment' => 'sandbox']);
         }
         $this->assertNotSame(...$ids);
-        $this->assertSame(11000, (int) $this->wallet($company)->wallet_reserved_cents);
+        $this->assertSame(0, (int) $this->wallet($company)->wallet_reserved_cents);
     }
 
     public function test_default_confirmation_generates_plain_supplier_uuid(): void
