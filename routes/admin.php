@@ -508,6 +508,7 @@ Route::prefix('admin/contact-enquiries')->name('admin.contact-enquiries.')
     });
 
 require __DIR__.'/offline_admin.php';
+require __DIR__.'/transportation_admin.php';
 
 Route::prefix('admin/amendments')->name('admin.amendments.')->middleware(['auth', 'admin.permission:bookings.view'])->group(function () {
     $controller = \App\Http\Controllers\Admin\BookingAmendmentController::class;

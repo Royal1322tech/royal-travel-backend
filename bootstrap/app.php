@@ -99,6 +99,17 @@ return Application::configure(basePath: dirname(__DIR__))
     })
 
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->report(function (\Illuminate\Database\UniqueConstraintViolationException $exception) {
+            // Do not log bound applicant details on a handled website uniqueness race.
+            if (app()->bound('request') && request()->is('api/v1/transportation/*')) return false;
+        });
+        $exceptions->render(function (\Illuminate\Database\UniqueConstraintViolationException $exception, Request $request) {
+            if ($request->is('api/v1/transportation/*')) {
+                return response()->json(['message' => 'A conflicting registration already exists. Review the entered details.'], 409)
+                    ->header('Cache-Control', 'private, no-store');
+            }
+        });
+
         $exceptions->render(function (\App\Exceptions\BookingContactConfigurationUnavailable $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
@@ -114,6 +125,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 'api/v1/b2b/auth/forgot-password',
                 'api/v1/b2b/auth/reset-password',
                 'api/v1/broadcasting/auth',
+                'api/v1/transportation/*',
             ) || $request->expectsJson()
         );
 

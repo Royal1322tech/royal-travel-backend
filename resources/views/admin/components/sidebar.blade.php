@@ -4,8 +4,11 @@
     $user = auth()->user();
 
     $groups = [
-        'Workspace' => [
+        'Overview' => [
             ['Dashboard', 'admin.dashboard', 'dashboard.view', 'dashboard', 'home'],
+        ],
+
+        'Services' => [
 
             ['Bookings', 'admin.bookings.index', 'bookings.view', 'bookings', 'calendar'],
 
@@ -15,7 +18,6 @@
 
             ['Offline Deals', 'admin.offline.index', 'offline_deals.view', 'offline-deals', 'hotel'],
             ['Offline Bookings', 'admin.offline-bookings.index', 'bookings.view', 'offline-bookings', 'calendar'],
-            ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],
             ['Support Tickets', 'admin.support.index', 'bookings.view', 'support-tickets', 'headset'],
             ...(config('booking_amendments.enabled') ? [['Booking Amendments', 'admin.amendments.index', 'bookings.view', 'amendments', 'calendar']] : []),
 
@@ -28,6 +30,7 @@
         ],
 
         'Management' => [
+            ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],
             ['Companies', 'admin.companies.index', 'companies.view', 'companies', 'building'],
 
             ['Suppliers', 'admin.suppliers.index', 'suppliers.view', 'suppliers', 'truck'],
@@ -378,6 +381,18 @@
     }
 }
 
+/* Nested service navigation */
+.rt-sidebar .rt-service-toggle { cursor: pointer; list-style: none; font-weight: 600; }
+.rt-sidebar .rt-service-toggle::-webkit-details-marker { display: none; }
+.rt-sidebar .rt-service-chevron { width: 16px; height: 16px; flex: 0 0 16px; transition: transform .15s; }
+.rt-sidebar .rt-service-menu[open] > .rt-service-toggle .rt-service-chevron { transform: rotate(90deg); }
+[dir="rtl"] .rt-sidebar .rt-service-menu:not([open]) > .rt-service-toggle .rt-service-chevron { transform: rotate(180deg); }
+.rt-sidebar .rt-service-children { margin-inline-start: 23px; padding-inline-start: 8px; border-inline-start: 1px solid #e3e8ef; }
+.rt-sidebar .rt-service-children .rt-nav-link { font-size: 13px; padding: 8px; gap: 8px; }
+.rt-sidebar .rt-service-children .rt-nav-icon { flex-basis: 18px; width: 18px; height: 18px; }
+.rt-sidebar .rt-service-children .rt-nav-icon svg { width: 18px; height: 18px; }
+.rt-sidebar .rt-service-empty { padding-block: 10px; color: #647084; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .rt-sidebar .rt-service-chevron { transition: none; } }
 </style>
 
 <button type="button" class="rt-mobile-menu" id="rt-mobile-menu" aria-controls="rt-admin-sidebar" aria-expanded="false">
@@ -419,13 +434,30 @@
                 );
             @endphp
 
-            @if($visible->isNotEmpty())
+            @if($visible->isNotEmpty() || ($group === 'Services' && $user))
 
                 <div class="rt-nav-group">
 
                     <div class="rt-nav-heading">
                         {{ $group }}
                     </div>
+
+                    @if($group === 'Services' && $visible->isNotEmpty())
+                        @php
+                            $hotelsOpen = $visible->contains(fn($item) =>
+                                request()->routeIs(preg_replace('/\.index$/', '.*', $item[1]))
+                                || request()->is('admin/' . $item[3])
+                                || request()->is('admin/' . $item[3] . '/*')
+                            );
+                        @endphp
+                        <details class="rt-service-menu" @if($hotelsOpen) open @endif>
+                            <summary class="rt-nav-link rt-service-toggle">
+                                <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18V5m0 9h18v4M3 10h7v4m0-6h8a3 3 0 0 1 3 3v3M3 18v2m18-2v2"/></svg></span>
+                                <span>Hotels</span>
+                                <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            </summary>
+                            <div class="rt-service-children">
+                    @endif
 
                     @foreach($visible as $item)
 
@@ -510,6 +542,45 @@
 
                     @endforeach
 
+                    @if($group === 'Services')
+                        @if($visible->isNotEmpty())
+                            </div>
+                        </details>
+                        @endif
+                        @if($user && \Illuminate\Support\Facades\Route::has('admin.transportation.dashboard') && $permissionService->adminCan($user, 'transportation.view'))
+                        <details class="rt-service-menu" @if(request()->routeIs('admin.transportation.*')) open @endif>
+                            <summary class="rt-nav-link rt-service-toggle {{ request()->routeIs('admin.transportation.*') ? 'is-active' : '' }}">
+                                <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 11 2-6h10l2 6M3 16v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM5 18v2m14-2v2M7 14h2m6 0h2"/></svg></span>
+                                <span>Transportation</span>
+                                <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                            </summary>
+                            <div class="rt-service-children">
+                                @php
+                                    $transportLinks = [
+                                        ['Dashboard','dashboard','home'],
+                                        ['Partner Applications','applications.index','clipboard'],
+                                        ['Individual Owners','owners.index','users'],
+                                        ['Agencies & Companies','agencies.index','building'],
+                                        ['Vehicles','vehicles.index','truck'],
+                                        ['Drivers','drivers.index','users'],
+                                        ['Driver Assignments','assignments.index','group'],
+                                        ['Documents','documents.index','clipboard'],
+                                        ['Inspections','inspections.index','calendar'],
+                                    ];
+                                    if ($permissionService->adminCan($user, 'transportation.settings.manage')) $transportLinks[]=['Settings','settings','shield'];
+                                @endphp
+                                @foreach($transportLinks as [$label,$name,$icon])
+                                    @php $transportActive=request()->routeIs('admin.transportation.'.$name) || (str_ends_with($name,'.index') && request()->routeIs('admin.transportation.'.str_replace('.index','.*',$name))); @endphp
+                                    <a href="{{ route('admin.transportation.'.$name) }}" class="rt-nav-link {{ $transportActive?'is-active':'' }}" @if($transportActive) aria-current="page" @endif>
+                                        <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$icon] !!}</svg></span>
+                                        <span>{{ $label }}</span>
+                                    </a>
+                                @endforeach
+                            </div>
+                        </details>
+                        @endif
+                    @endif
+
                 </div>
 
             @endif
@@ -560,7 +631,7 @@
         if (!sidebar.classList.contains('is-mobile-open')) return;
         if (event.key === 'Escape') { event.preventDefault(); setOpen(false); }
         if (event.key === 'Tab') {
-            const items = [...sidebar.querySelectorAll('a[href], button:not([disabled])')].filter(el => el.getClientRects().length);
+            const items = [...sidebar.querySelectorAll('a[href], button:not([disabled]), summary')].filter(el => el.getClientRects().length);
             const first = items[0], last = items[items.length - 1];
             if (!first) return;
             if (event.shiftKey && (document.activeElement === first || !sidebar.contains(document.activeElement))) { event.preventDefault(); last.focus(); }

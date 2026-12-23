@@ -461,6 +461,8 @@ Route::prefix('b2b/favorites/hotels')->name('api.v1.b2b.favorites.hotels.')
 
 require __DIR__.'/offline.php';
 
+require __DIR__.'/transportation_api.php';
+
 Route::prefix('b2b')->middleware(['auth:sanctum', 'b2b.api.permission:bookings.view', 'throttle:30,1,b2b-amendments:'])->group(function () {
     $controller = \App\Http\Controllers\Api\V1\B2B\Bookings\BookingAmendmentController::class;
     Route::get('/amendments', [$controller, 'index']);
