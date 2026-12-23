@@ -28,7 +28,7 @@ Schedule::command('royal:fx-sync')
     });
 
 Schedule::command('bookings:reconcile-b2b-hotels')
-    ->everyFiveSeconds()
+    ->everySecond()
     ->runInBackground()
     ->withoutOverlapping(15);
 

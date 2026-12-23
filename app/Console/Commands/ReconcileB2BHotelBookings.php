@@ -59,8 +59,13 @@ final class ReconcileB2BHotelBookings extends Command
                         ->whereIn('a.state', ['processing', 'finish_unknown', 'confirmation_received', 'failure_received'])
                         ->where(function ($due) {
                             $due->whereIn('a.state', ['confirmation_received', 'failure_received'])
-                                ->orWhereNull('a.next_status_poll_at')
-                                ->orWhere('a.next_status_poll_at', '<=', now()->format('Y-m-d H:i:s.uP'));
+                                ->orWhere(function ($pending) {
+                                    $pending->whereNull('a.final_status_requested_at')
+                                        ->where(function ($due) {
+                                            $due->whereNull('a.next_status_poll_at')
+                                                ->orWhere('a.next_status_poll_at', '<=', now()->format('Y-m-d H:i:s.uP'));
+                                        });
+                                });
                         })
                         ->where('r.reference_kind', 'ratehawk_order_id');
                 })

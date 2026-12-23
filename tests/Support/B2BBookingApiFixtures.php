@@ -34,6 +34,8 @@ trait B2BBookingApiFixtures
         $this->seed(RolesAndPermissionsSeeder::class);
         Cache::flush();
         config([
+            'etg_booking.info_delay_seconds' => 0,
+            'etg_booking.info_interval_seconds' => 0,
             'services.ratehawk.environment' => 'sandbox',
             'services.ratehawk.sandbox_url' => 'https://api-sandbox.ratehawk.com',
             'services.ratehawk.allow_sandbox_finish' => true,

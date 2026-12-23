@@ -191,6 +191,62 @@ final class RateHawkBookingOrchestratorTest extends TestCase
         });
     }
 
+    public function test_configured_cutoff_final_poll_and_elapsed_timer_preserve_hold(): void
+    {
+        $this->withFixture(function (string $bookingId): void {
+            $this->freezeTime();
+            config(['etg_booking.maximum_seconds' => 13]);
+            $flow = app(RateHawkBookingOrchestrator::class);
+            $attempt = $flow->prepare($bookingId);
+            DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->update([
+                'state' => 'finish_unknown',
+                'booking_cutoff_at' => \App\Services\Hotels\RateHawkBookingPoll::cutoff(),
+            ]);
+            foreach ([0, 5, 5, 2] as $seconds) {
+                $this->travel($seconds)->seconds();
+                $this->fakeStatus('processing', $attempt['partner_order_id']);
+                $this->assertSame('processing', app(RateHawkBookingOrchestrator::class)->reconcile($bookingId)['status']);
+            }
+            $this->forbidSupplierCalls();
+            $this->travel(100)->seconds();
+            app(RateHawkBookingOrchestrator::class)->reconcile($bookingId);
+            $this->assertDatabaseHas('rt_supplier_booking_attempts', ['id' => $attempt['attempt_id'], 'status_poll_count' => 4]);
+            $this->assertDatabaseHas('rt_financial_reservations', ['booking_id' => $bookingId, 'state' => 'held']);
+            $this->assertDatabaseHas('rt_bookings', ['id' => $bookingId, 'status' => 'draft']);
+        });
+    }
+
+    public function test_order_info_delay_and_durable_interval(): void
+    {
+        $this->withFixture(function (string $bookingId): void {
+            $this->freezeTime();
+            config(['etg_booking.info_delay_seconds' => 60, 'etg_booking.info_interval_seconds' => 5]);
+            $attempt = app(RateHawkBookingOrchestrator::class)->prepare($bookingId);
+            DB::table('rt_bookings')->where('id', $bookingId)->update(['confirmed_at' => now()]);
+            $claim = fn () => \App\Services\Hotels\RateHawkBookingPoll::claimOrderInfo($attempt['partner_order_id']);
+            foreach ([0, 59] as $seconds) {
+                $this->travel($seconds)->seconds();
+                try {
+                    $claim();
+                    $this->fail('Early order info must be refused.');
+                } catch (RuntimeException $error) {
+                    $this->assertSame('Supplier order information is not yet due.', $error->getMessage());
+                }
+            }
+            $this->travel(1)->seconds();
+            $claim();
+            try {
+                $claim();
+                $this->fail('Repeated order info must be refused.');
+            } catch (RuntimeException $error) {
+                $this->assertSame('Supplier order information is not yet due.', $error->getMessage());
+            }
+            $this->travel(5)->seconds();
+            $claim();
+            $this->assertNotNull(DB::table('rt_supplier_booking_attempts')->where('id', $attempt['attempt_id'])->value('next_order_info_at'));
+        });
+    }
+
     private function fakeStatus(string $status, string $partnerId, string $code = 'supplier_error'): void
     {
         $client = Mockery::mock(RateHawkClient::class);

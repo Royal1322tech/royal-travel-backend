@@ -541,6 +541,9 @@ final class RateHawkBookingOrchestrator
             if ($attempt === null || $attempt->state !== $expected) {
                 throw new RuntimeException('Supplier operation already started or is not ready.');
             }
+            if ($next === 'finish_unknown') {
+                $attempt->booking_cutoff_at = RateHawkBookingPoll::cutoff();
+            }
             $attempt->state = $next;
             $attempt->save();
             return $attempt;

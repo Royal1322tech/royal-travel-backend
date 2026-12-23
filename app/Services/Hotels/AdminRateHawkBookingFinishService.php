@@ -58,7 +58,7 @@ final class AdminRateHawkBookingFinishService
         $data = DB::transaction(function () use ($bookingId): array {
             $data = $this->loadAndValidate($bookingId, true);
             $claimed = DB::table('rt_supplier_booking_attempts')->where('id', $data['attempt']->id)
-                ->where('state', 'form_ready')->update(['state' => 'finish_unknown']);
+                ->where('state', 'form_ready')->update(['state' => 'finish_unknown', 'booking_cutoff_at' => RateHawkBookingPoll::cutoff()]);
             if ($claimed !== 1) {
                 throw new RuntimeException('Finish was already claimed.');
             }
