@@ -23,6 +23,13 @@ final class WebsiteOnboardingTest extends TestCase
     {
         parent::setUp();
         $this->assertSame('royal_test', DB::connection()->getDatabaseName(), 'Run against the dedicated test database only.');
+        // Isolate each test's rate-limit bucket; keep throttling enabled.
+        $ipHash = hash('sha256', static::class.'::'.$this->name());
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '10.'.hexdec(substr($ipHash, 0, 2))
+                .'.'.hexdec(substr($ipHash, 2, 2))
+                .'.'.hexdec(substr($ipHash, 4, 2)),
+        ]);
         config(['transportation.enabled' => true]);
         Storage::fake('local');
         $this->category = 'qa-'.Str::lower(Str::random(12));
