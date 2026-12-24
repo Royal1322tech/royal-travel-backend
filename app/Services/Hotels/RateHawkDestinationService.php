@@ -37,7 +37,7 @@ final class RateHawkDestinationService
 
     public const LANGUAGES = ['en', 'ar'];
 
-    public const TOKEN_PATTERN = '/^(?:region:[1-9][0-9]{0,11}|[a-z][a-z0-9_-]{1,39})$/D';
+    public const TOKEN_PATTERN = '/^(?:(?:region|geoname):[1-9][0-9]{0,11}|[a-z][a-z0-9_-]{1,39})$/D';
 
     private const CACHE_PREFIX = 'ratehawk:destinations:v1:';
 
@@ -244,6 +244,19 @@ final class RateHawkDestinationService
         if (str_starts_with($token, 'region:')) {
             return ['mode' => 'region', 'region_id' => (int) substr($token, 7)];
         }
+        if (str_starts_with($token, 'geoname:')) {
+            $city = $this->geoNamesCity($token);
+            if ($city === null) {
+                return null;
+            }
+
+            return [
+                'mode' => 'geo',
+                'latitude' => $city['latitude'],
+                'longitude' => $city['longitude'],
+                'radius' => self::LEGACY_RADIUS_METRES,
+            ];
+        }
         $slug = self::LEGACY_ALIASES[$token] ?? $token;
         $legacy = self::LEGACY[$slug] ?? null;
         if ($legacy === null) {
@@ -269,6 +282,9 @@ final class RateHawkDestinationService
         $token = strtolower(trim($token));
         if (preg_match(self::TOKEN_PATTERN, $token) !== 1 || str_starts_with($token, 'region:')) {
             return null;
+        }
+        if (str_starts_with($token, 'geoname:')) {
+            return $this->geoNamesCity($token);
         }
         $slug = self::LEGACY_ALIASES[$token] ?? $token;
         $legacy = self::LEGACY[$slug] ?? null;
@@ -444,6 +460,33 @@ final class RateHawkDestinationService
             'code' => $code,
             'scope' => $scope,
             'destinations' => array_values($destinations),
+        ];
+    }
+
+    private function geoNamesCity(string $token): ?array
+    {
+        $city = DB::table('rt_destinations')
+            ->where('geoname_id', (int) substr($token, 8))
+            ->first();
+
+        if ($city === null
+            || !is_numeric($city->latitude)
+            || !is_numeric($city->longitude)
+            || !is_finite((float) $city->latitude)
+            || !is_finite((float) $city->longitude)
+            || abs((float) $city->latitude) > 90
+            || abs((float) $city->longitude) > 180) {
+            return null;
+        }
+
+        return [
+            'slug' => $token,
+            'name_en' => $city->ascii_name ?: $city->name,
+            'name_ar' => $city->name,
+            'latitude' => (float) $city->latitude,
+            'longitude' => (float) $city->longitude,
+            'radius_km' => self::LEGACY_RADIUS_METRES / 1000,
+            'sandbox' => false,
         ];
     }
 
