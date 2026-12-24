@@ -49,6 +49,8 @@ class RolesAndPermissionsSeeder extends Seeder
         // Only the Admin super_admin receives these catalog permissions.
         $permissions = array_merge($permissions, ['offline_deals.view', 'offline_deals.manage', 'offline_bookings.manage', 'offline_refunds.manage']);
 
+        $permissions = array_merge($permissions, ['transportation.commercial.view', 'transportation.commercial.manage', 'transportation.commercial.settings']);
+
         $roles = [
             'super_admin' => [
                 'portal' => 'admin',

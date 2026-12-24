@@ -1,99 +1,166 @@
-
 @php
     $permissionService = app(\App\Modules\Identity\Services\PermissionService::class);
     $user = auth()->user();
 
-    $groups = [
+    // [label, route, permission, icon, purpose, optional additional permission]
+    // Keep service-specific pages inside their own module; shared workflows stay in Operations / Finance.
+    $rtNavGroups = [
         'Overview' => [
-            ['Dashboard', 'admin.dashboard', 'dashboard.view', 'dashboard', 'home'],
+            ['sections' => [['items' => [
+                ['Dashboard', 'admin.dashboard', 'dashboard.view', 'home', 'Platform overview and key activity'],
+            ]]]],
         ],
-
         'Services' => [
-
-            ['Bookings', 'admin.bookings.index', 'bookings.view', 'bookings', 'calendar'],
-
-            ['Account Review', 'admin.account-review.index', 'account_review.view', 'account-review', 'clipboard'],
-
-            ['Pay Later', 'admin.deferred-payments.index', 'account_review.view', 'deferred-payments', 'wallet'],
-
-            ['Offline Deals', 'admin.offline.index', 'offline_deals.view', 'offline-deals', 'hotel'],
-            ['Offline Bookings', 'admin.offline-bookings.index', 'bookings.view', 'offline-bookings', 'calendar'],
-            ['Support Tickets', 'admin.support.index', 'bookings.view', 'support-tickets', 'headset'],
-            ...(config('booking_amendments.enabled') ? [['Booking Amendments', 'admin.amendments.index', 'bookings.view', 'amendments', 'calendar']] : []),
-
-            ['Hotel Search', 'admin.hotels.index', 'hotels.view', 'hotels', 'hotel'],
-
-            ['Reduce Price Requests', 'admin.price-reduction.index', 'price_requests.view', 'price-reduction-requests', 'tag'],
-
-            // Group Quotations
-            ['Group Quotations', 'admin.group-quotations.index', 'group_quotations.view', 'group-quotations', 'group'],
+            [
+                'label' => 'Hotels',
+                'icon' => 'hotel',
+                'sections' => [
+                    ['items' => [
+                        ['Hotel Search', 'admin.hotels.index', 'hotels.view', 'hotel', 'Search properties, room offers and hotel rates'],
+                        ['Hotel Bookings', 'admin.bookings.index', 'bookings.view', 'calendar', 'Booking records filtered to hotels'],
+                        ['Hotel Account Review', 'admin.account-review.index', 'account_review.view', 'clipboard', 'Review hotel booking, supplier, cancellation and settlement status'],
+                        ['Offline Hotel Deals', 'admin.offline.index', 'offline_deals.view', 'tag', 'Manage manually contracted hotel offers and inventory'],
+                        ['Offline Hotel Bookings', 'admin.offline-bookings.index', 'bookings.view', 'calendar', 'Process bookings made against offline hotel offers'],
+                        ['Hotel Price Reduction Requests', 'admin.price-reduction.index', 'price_requests.view', 'tag', 'Review requests for a lower hotel selling price'],
+                        ['Hotel Pay Later', 'admin.deferred-payments.index', 'account_review.view', 'wallet', 'Track unpaid and overdue hotel bookings with deferred payment'],
+                        ...(config('booking_amendments.enabled') ? [
+                            ['Hotel Booking Amendments', 'admin.amendments.index', 'bookings.view', 'calendar', 'Review requests to amend eligible hotel bookings'],
+                        ] : []),
+                    ]],
+                ],
+            ],
+            [
+                'label' => 'Transportation',
+                'icon' => 'car',
+                'sections' => [
+                    ['items' => [
+                        ['Transport Dashboard', 'admin.transportation.dashboard', 'transportation.view', 'home', 'Transportation overview and onboarding activity'],
+                    ]],
+                    ['label' => 'Partners & Fleet', 'icon' => 'truck', 'items' => [
+                        ['Partner Applications', 'admin.transportation.applications.index', 'transportation.view', 'clipboard', 'Review new transport partners and onboarding applications'],
+                        ['Individual Vehicle Owners', 'admin.transportation.owners.index', 'transportation.view', 'users', 'Manage individual vehicle providers'],
+                        ['Transport Agencies & Companies', 'admin.transportation.agencies.index', 'transportation.view', 'building', 'Manage corporate transport providers and agencies'],
+                        ['Vehicle Registry', 'admin.transportation.vehicles.index', 'transportation.view', 'car', 'Manage registered cars, buses and other vehicles'],
+                        ['Driver Registry', 'admin.transportation.drivers.index', 'transportation.view', 'users', 'Manage drivers and licence information'],
+                        ['Driver & Vehicle Assignments', 'admin.transportation.assignments.index', 'transportation.view', 'group', 'Manage assignments between drivers and vehicles'],
+                        ['Document Verification', 'admin.transportation.documents.index', 'transportation.view', 'clipboard', 'Review provider, vehicle and driver documents'],
+                        ['Vehicle Inspections', 'admin.transportation.inspections.index', 'transportation.view', 'calendar', 'Schedule and review vehicle inspections'],
+                    ]],
+                    ['label' => 'Car Services', 'icon' => 'car', 'items' => [
+                        ['Chauffeur Trip Bookings', 'admin.transportation.commercial.chauffeur.index', 'transportation.commercial.view', 'route', 'Point-to-point, round-trip and multi-city enquiries, quotes and bookings'],
+                        ['Book Your Car — Rentals', 'admin.transportation.commercial.rental.index', 'transportation.commercial.view', 'calendar', 'Duration-based car rental enquiries, quotes and bookings'],
+                    ]],
+                    ['label' => 'Bus Services', 'icon' => 'bus', 'items' => [
+                        ['Private Bus Bookings', 'admin.transportation.bus.charter', 'transportation.bus.view', 'bus', 'Full-bus group and company charter requests, quotations and bookings'],
+                        ['Shared Seat Bookings', 'admin.transportation.bus.seat', 'transportation.bus.view', 'users', 'Individual passenger or shared-seat requests, quotes and allocations'],
+                        ['Bus Departures & Manifests', 'admin.transportation.bus.departures', 'transportation.bus.view', 'calendar', 'Schedule departures, manage capacity, fares, passenger lists and trip details'],
+                        ['Bus Routes & Stops', 'admin.transportation.bus.routes', 'transportation.bus.view', 'route', 'Configure reusable bus routes, pickup points and ordered stops'],
+                        ['Bus Fleet Configuration', 'admin.transportation.bus.fleet', 'transportation.bus.view', 'bus', 'Configure which registered buses support charters and shared seats'],
+                    ]],
+                    ['label' => 'Transport Settings', 'icon' => 'settings', 'items' => [
+                        ['Partner Document Requirements', 'admin.transportation.settings', 'transportation.view', 'shield', 'Configure country-specific onboarding document requirements and view vehicle categories', 'transportation.settings.manage'],
+                        ['Car Rental Duration Packages', 'admin.transportation.commercial.packages', 'transportation.commercial.view', 'calendar', 'Configure car hire durations such as four hours, half day or full day', 'transportation.commercial.settings'],
+                        ['Car Rates & Booking Policy', 'admin.transportation.commercial.settings', 'transportation.commercial.view', 'tag', 'Set car or provider price per kilometre, minimum advance booking and booking holds', 'transportation.commercial.settings'],
+                        ['Vehicle Availability Calendar', 'admin.transportation.commercial.availability', 'transportation.commercial.view', 'calendar', 'Review and manage availability blocks for transport vehicles and drivers', 'transportation.commercial.manage'],
+                        ['Bus Packages, Rates & Policies', 'admin.transportation.bus.settings', 'transportation.bus.view', 'tag', 'Configure charter packages and rates, booking lead times, payment holds and cancellation policies', 'transportation.bus.settings'],
+                    ]],
+                ],
+            ],
         ],
-
+        'Operations' => [
+            ['sections' => [['items' => [
+                ['All Service Bookings', 'admin.bookings.index', 'bookings.view', 'calendar', 'Master booking list across services'],
+                ['Group Travel Quotations', 'admin.group-quotations.index', 'group_quotations.view', 'group', 'General group travel requests across accommodation and other services'],
+                ['Booking Support Tickets', 'admin.support.index', 'bookings.view', 'headset', 'Review and respond to customer booking issues'],
+                ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'headset', 'Manage general contact form messages and enquiries'],
+            ]]]],
+        ],
         'Management' => [
-            ['Contact Enquiries', 'admin.contact-enquiries.index', 'contact_enquiries.view', 'contact-enquiries', 'headset'],
-            ['Companies', 'admin.companies.index', 'companies.view', 'companies', 'building'],
-
-            ['Suppliers', 'admin.suppliers.index', 'suppliers.view', 'suppliers', 'truck'],
+            ['sections' => [['items' => [
+                ['B2B Companies', 'admin.companies.index', 'companies.view', 'building', 'Manage customer companies, agencies and account approval'],
+                ['Service Suppliers', 'admin.suppliers.index', 'suppliers.view', 'building', 'Manage general system suppliers and integrations'],
+            ]]]],
         ],
-
-       'Finance' => [
-
-    [
-        'Company Finance',
-        'admin.companies.finance.index',
-        'companies.view',
-        'company-finance',
-        'wallet'
-    ],
-
-    [
-        'Bank Accounts',
-        'admin.bank-accounts.index',
-        'bank_accounts.manage',
-        'bank-accounts',
-        'wallet'
-    ],
-
-    [
-        'Wallet Top-up Requests',
-        'admin.wallet-topups.index',
-        'wallet_topups.view',
-        'wallet-topups',
-        'wallet'
-    ],
-
-    [
-        'Pricing & Commissions',
-        'admin.pricing.index',
-        'pricing.royal.manage',
-        'pricing',
-        'percent'
-    ],
-
-    [
-        'Exchange Rates',
-        'admin.exchange-rates.index',
-        'fx.view',
-        'exchange-rates',
-        'exchange'
-    ],
-
-    [
-        'Loyalty Points',
-        'admin.loyalty.index',
-        'loyalty.view',
-        'loyalty',
-        'star'
-    ],
-
-],
-
+        'Finance' => [
+            ['sections' => [['items' => [
+                ['Company Wallets & Credit', 'admin.companies.finance.index', 'companies.view', 'wallet', 'Manage B2B wallet balances and credit facilities'],
+                ['Bank Accounts', 'admin.bank-accounts.index', 'bank_accounts.manage', 'wallet', 'Configure bank accounts used for customer transfers'],
+                ['Wallet Top-up Requests', 'admin.wallet-topups.index', 'wallet_topups.view', 'wallet', 'Review and approve wallet funding receipts'],
+                ['Pricing & Commissions', 'admin.pricing.index', 'pricing.royal.manage', 'percent', 'Configure platform pricing and Royal commissions'],
+                ['Exchange Rates', 'admin.exchange-rates.index', 'fx.view', 'exchange', 'Manage currency conversion rates'],
+                ['Loyalty Points', 'admin.loyalty.index', 'loyalty.view', 'star', 'Manage company loyalty balances'],
+            ]]]],
+        ],
         'Administration' => [
-            ['Users Management', 'admin.users.index', 'users.view', 'users', 'users'],
-
-            ['Roles & Permissions', 'admin.roles.index', 'roles.view', 'roles', 'shield'],
+            ['sections' => [['items' => [
+                ['Admin Users', 'admin.users.index', 'users.view', 'users', 'Manage admin accounts and user access'],
+                ['Roles & Permissions', 'admin.roles.index', 'roles.view', 'shield', 'Configure administrator roles and authorizations'],
+            ]]]],
         ],
     ];
+
+    $rtNavVisible = static function (array $item) use ($user, $permissionService): bool {
+        return $user
+            && \Illuminate\Support\Facades\Route::has($item[1])
+            && $permissionService->adminCan($user, $item[2])
+            && (!isset($item[5]) || $permissionService->adminCan($user, $item[5]));
+    };
+
+    // The bus detail view already receives $row from its controller. No sidebar DB queries.
+    $rtNavBusMode = request()->routeIs('admin.transportation.bus.requests.show') ? ($row->mode ?? null) : null;
+    $rtNavHotelDetail = request()->routeIs('admin.bookings.show') && ($booking->service_type ?? null) === 'hotel';
+    $rtNavActive = static function (array $item) use ($rtNavBusMode, $rtNavHotelDetail): bool {
+        [$label, $routeName] = $item;
+
+        if ($routeName === 'admin.bookings.index') {
+            $hotelContext = $rtNavHotelDetail || (request()->routeIs('admin.bookings.index') && request()->query('service_type') === 'hotel');
+            return request()->routeIs('admin.bookings.*')
+                && ($label === 'Hotel Bookings' ? $hotelContext : !$hotelContext);
+        }
+        if ($routeName === 'admin.companies.index') {
+            return request()->routeIs('admin.companies.*') && !request()->routeIs('admin.companies.finance.*');
+        }
+        if ($routeName === 'admin.transportation.bus.charter' || $routeName === 'admin.transportation.bus.seat') {
+            return request()->routeIs($routeName)
+                || (request()->routeIs('admin.transportation.bus.requests.show')
+                    && $rtNavBusMode === ($routeName === 'admin.transportation.bus.charter' ? 'charter' : 'seat'));
+        }
+        if ($routeName === 'admin.transportation.bus.departures') {
+            return request()->routeIs($routeName, $routeName.'.*');
+        }
+        if ($routeName === 'admin.transportation.applications.index') {
+            return request()->routeIs('admin.transportation.applications.*', 'admin.transportation.partner.*', 'admin.transportation.bank.*');
+        }
+        if (str_ends_with($routeName, '.index')) {
+            return request()->routeIs(substr($routeName, 0, -6).'.*');
+        }
+
+        return request()->routeIs($routeName, $routeName.'.*');
+    };
+
+    $rtNavIsHotel = static fn (array $item): bool => $item[0] === 'Hotel Bookings' && $item[1] === 'admin.bookings.index';
+
+    // Filter each leaf first; hide empty groups. This also supports admins who have only car or bus permissions.
+    foreach ($rtNavGroups as $rtGroupName => &$rtMenus) {
+        foreach ($rtMenus as &$rtMenu) {
+            foreach ($rtMenu['sections'] as &$rtSection) {
+                $rtSection['items'] = array_values(array_filter($rtSection['items'], $rtNavVisible));
+                $rtSection['active'] = count(array_filter($rtSection['items'], $rtNavActive)) > 0;
+                if (($rtSection['label'] ?? '') === 'Bus Services' && $rtSection['items'] && request()->routeIs('admin.transportation.bus.requests.*')) {
+                    $rtSection['active'] = true;
+                }
+            }
+            unset($rtSection);
+            $rtMenu['sections'] = array_values(array_filter($rtMenu['sections'], static fn ($section) => !empty($section['items'])));
+            $rtMenu['active'] = count(array_filter($rtMenu['sections'], static fn ($section) => $section['active'])) > 0;
+            if (($rtMenu['label'] ?? '') === 'Transportation' && $rtMenu['sections'] && request()->routeIs('admin.transportation.*')) {
+                $rtMenu['active'] = true;
+            }
+        }
+        unset($rtMenu);
+        $rtMenus = array_values(array_filter($rtMenus, static fn ($menu) => !empty($menu['sections'])));
+    }
+    unset($rtMenus);
 
     $icons = [
         'home' => '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
@@ -125,6 +192,10 @@
         'users' => '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3zM16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v2"/>',
 
         'shield' => '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM9 12l2 2 4-4"/>',
+        'car' => '<path d="m5 11 2-6h10l2 6M3 16v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM5 18v2m14-2v2M7 14h2m6 0h2"/>',
+        'bus' => '<rect x="4" y="3" width="16" height="16" rx="3"/><path d="M4 11h16M8 19v2m8-2v2M8 15h1m6 0h1"/>',
+        'route' => '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h4"/>',
+        'settings' => '<circle cx="12" cy="12" r="3"/><path d="m12 2 2 3 3 .5 3 3-.5 3 2 2-2 3-3 .5-2 3h-3l-2-3-3-.5-3-3 .5-3-2-2 2-3 3-.5 2-3z"/>',
     ];
 @endphp
 
@@ -393,6 +464,32 @@
 .rt-sidebar .rt-service-children .rt-nav-icon svg { width: 18px; height: 18px; }
 .rt-sidebar .rt-service-empty { padding-block: 10px; color: #647084; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .rt-sidebar .rt-service-chevron { transition: none; } }
+
+/* Compact module tree, with independent permission-aware sections. */
+.rt-sidebar#rt-admin-sidebar .rt-brand { padding: 12px 14px; gap: 6px; }
+.rt-sidebar#rt-admin-sidebar .rt-brand-logo { width: 76px; height: 76px; min-width: 76px; max-width: 76px; }
+.rt-sidebar#rt-admin-sidebar .rt-sidebar-nav { padding: 10px 10px 16px; }
+.rt-sidebar#rt-admin-sidebar .rt-nav-group { margin-bottom: 15px; }
+.rt-sidebar#rt-admin-sidebar .rt-nav-heading { padding: 10px 10px 5px; font-size: 10px; }
+.rt-sidebar#rt-admin-sidebar .rt-nav-link { margin: 2px 0; min-height: 38px; padding: 8px 10px; gap: 9px; font-size: 13px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-toggle { font-weight: 650; color: #142b4d; }
+.rt-sidebar#rt-admin-sidebar .rt-service-toggle.is-active { color: #a86213; }
+.rt-sidebar#rt-admin-sidebar .rt-service-children { margin-inline-start: 12px; padding-inline-start: 7px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-children .rt-nav-link { padding: 7px 8px; font-size: 12.5px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-toggle { font-size: 12.5px; color: #354866; }
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-toggle.is-active { color: #a86213; }
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-children { margin-inline-start: 9px; padding-inline-start: 6px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-children .rt-nav-link { gap: 7px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-children .rt-nav-icon,
+.rt-sidebar#rt-admin-sidebar .rt-service-submenu > .rt-service-children .rt-nav-icon svg { width: 15px; height: 15px; flex-basis: 15px; }
+.rt-sidebar#rt-admin-sidebar .rt-service-chevron { margin-inline-start: auto; }
+.rt-sidebar#rt-admin-sidebar .rt-service-menu > summary::marker { content: ""; }
+.rt-sidebar#rt-admin-sidebar .rt-nav-link[aria-disabled="true"] { opacity: .64; cursor: not-allowed; }
+.rt-sidebar#rt-admin-sidebar .rt-nav-unavailable { display: block; font-size: 10px; font-weight: 400; color: #647084; }
+@media (max-width: 1199px) {
+    .rt-sidebar#rt-admin-sidebar .rt-nav-link,
+    .rt-sidebar#rt-admin-sidebar .rt-service-children .rt-nav-link { min-height: 44px; }
+}
 </style>
 
 <button type="button" class="rt-mobile-menu" id="rt-mobile-menu" aria-controls="rt-admin-sidebar" aria-expanded="false">
@@ -411,8 +508,8 @@
         src="{{ asset('images/branding/royal-logo.webp') }}"
         alt="Royal Vacation"
         class="rt-brand-logo"
-        width="110"
-        height="110"
+        width="76"
+        height="76"
     >
 
     <small class="rt-brand-caption">
@@ -422,171 +519,69 @@
 </a>
 
     <nav class="rt-sidebar-nav" aria-label="Primary">
-
-        @foreach($groups as $group => $items)
-
-            @php
-                $visible = collect($items)->filter(
-                    fn($item) =>
-                        \Illuminate\Support\Facades\Route::has($item[1])
-                        && $user
-                        && $permissionService->adminCan($user, $item[2])
-                );
-            @endphp
-
-            @if($visible->isNotEmpty() || ($group === 'Services' && $user))
-
+        @foreach($rtNavGroups as $rtGroupName => $rtMenus)
+            @if(count($rtMenus))
                 <div class="rt-nav-group">
+                    <div class="rt-nav-heading">{{ $rtGroupName }}</div>
 
-                    <div class="rt-nav-heading">
-                        {{ $group }}
-                    </div>
-
-                    @if($group === 'Services' && $visible->isNotEmpty())
-                        @php
-                            $hotelsOpen = $visible->contains(fn($item) =>
-                                request()->routeIs(preg_replace('/\.index$/', '.*', $item[1]))
-                                || request()->is('admin/' . $item[3])
-                                || request()->is('admin/' . $item[3] . '/*')
-                            );
-                        @endphp
-                        <details class="rt-service-menu" @if($hotelsOpen) open @endif>
-                            <summary class="rt-nav-link rt-service-toggle">
-                                <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18V5m0 9h18v4M3 10h7v4m0-6h8a3 3 0 0 1 3 3v3M3 18v2m18-2v2"/></svg></span>
-                                <span>Hotels</span>
-                                <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-                            </summary>
-                            <div class="rt-service-children">
-                    @endif
-
-                    @foreach($visible as $item)
-
-                        @php
-                            $active =
-                                request()->is('admin/' . $item[3])
-                                || request()->is('admin/' . $item[3] . '/*');
-
-                            $isCompanyFinance = $item[0] === 'Company Finance';
-
-                            if ($isCompanyFinance) {
-
-                                $active = request()->routeIs(
-                                    'admin.companies.finance.*'
-                                );
-
-                            } elseif ($item[1] === 'admin.companies.index') {
-
-                                $active = $active
-                                    && !request()->routeIs(
-                                        'admin.companies.finance.*'
-                                    );
-
-                            } elseif ($item[1] === 'admin.account-review.index') {
-
-                                $active = request()->routeIs(
-                                    'admin.account-review.*'
-                                );
-
-                            } elseif ($item[1] === 'admin.group-quotations.index') {
-
-                                $active = request()->routeIs(
-                                    'admin.group-quotations.*'
-                                );
-
-                            }
-                        @endphp
-
-                        @if($item[1] === 'admin.wallet-topups.index' && (!config('bank_topup.enabled') || app()->environment('production') || config('services.ratehawk.environment') !== 'sandbox'))
-                            <span class="rt-nav-link" aria-disabled="true">Wallet Top-up Requests — unavailable (Sandbox mock disabled)</span>
-                            @continue
+                    @foreach($rtMenus as $rtMenu)
+                        @if(isset($rtMenu['label']))
+                            <details class="rt-service-menu" @if($rtMenu['active']) open @endif>
+                                <summary @class(['rt-nav-link', 'rt-service-toggle', 'is-active' => $rtMenu['active']])>
+                                    <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$rtMenu['icon']] !!}</svg></span>
+                                    <span>{{ $rtMenu['label'] }}</span>
+                                    <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                </summary>
+                                <div class="rt-service-children">
                         @endif
-                        <a
-                            href="{{ route($item[1]) }}"
-                            @class([
-                                'rt-nav-link',
-                                'is-active' => $active
-                            ])
-                            @if($active)
-                                aria-current="page"
-                            @endif
-                        >
 
-                            <span class="rt-nav-icon" aria-hidden="true">
-
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.7"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                >
-                                    {!! $icons[$item[4]] !!}
-                                </svg>
-
-                            </span>
-
-                            <span>{{ $item[0] }}</span>
-
-                            @if($active)
-
-                                <span
-                                    class="rt-nav-active-dot"
-                                    aria-hidden="true"
-                                ></span>
-
+                        @foreach($rtMenu['sections'] as $rtSection)
+                            @if(isset($rtSection['label']))
+                                <details class="rt-service-menu rt-service-submenu" @if($rtSection['active']) open @endif>
+                                    <summary @class(['rt-nav-link', 'rt-service-toggle', 'is-active' => $rtSection['active']])>
+                                        <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$rtSection['icon']] !!}</svg></span>
+                                        <span>{{ $rtSection['label'] }}</span>
+                                        <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                                    </summary>
+                                    <div class="rt-service-children">
                             @endif
 
-                        </a>
-
-                    @endforeach
-
-                    @if($group === 'Services')
-                        @if($visible->isNotEmpty())
-                            </div>
-                        </details>
-                        @endif
-                        @if($user && \Illuminate\Support\Facades\Route::has('admin.transportation.dashboard') && $permissionService->adminCan($user, 'transportation.view'))
-                        <details class="rt-service-menu" @if(request()->routeIs('admin.transportation.*')) open @endif>
-                            <summary class="rt-nav-link rt-service-toggle {{ request()->routeIs('admin.transportation.*') ? 'is-active' : '' }}">
-                                <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 11 2-6h10l2 6M3 16v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM5 18v2m14-2v2M7 14h2m6 0h2"/></svg></span>
-                                <span>Transportation</span>
-                                <svg class="rt-service-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-                            </summary>
-                            <div class="rt-service-children">
+                            @foreach($rtSection['items'] as $rtItem)
                                 @php
-                                    $transportLinks = [
-                                        ['Dashboard','dashboard','home'],
-                                        ['Partner Applications','applications.index','clipboard'],
-                                        ['Individual Owners','owners.index','users'],
-                                        ['Agencies & Companies','agencies.index','building'],
-                                        ['Vehicles','vehicles.index','truck'],
-                                        ['Drivers','drivers.index','users'],
-                                        ['Driver Assignments','assignments.index','group'],
-                                        ['Documents','documents.index','clipboard'],
-                                        ['Inspections','inspections.index','calendar'],
-                                    ];
-                                    if ($permissionService->adminCan($user, 'transportation.settings.manage')) $transportLinks[]=['Settings','settings','shield'];
+                                    $rtItemActive = $rtNavActive($rtItem);
+                                    $rtUnavailable = $rtItem[1] === 'admin.wallet-topups.index'
+                                        && (!config('bank_topup.enabled') || app()->environment('production') || config('services.ratehawk.environment') !== 'sandbox');
+                                    $rtUrl = !$rtUnavailable
+                                        ? route($rtItem[1], $rtNavIsHotel($rtItem) ? ['service_type' => 'hotel'] : [])
+                                        : null;
                                 @endphp
-                                @foreach($transportLinks as [$label,$name,$icon])
-                                    @php $transportActive=request()->routeIs('admin.transportation.'.$name) || (str_ends_with($name,'.index') && request()->routeIs('admin.transportation.'.str_replace('.index','.*',$name))); @endphp
-                                    <a href="{{ route('admin.transportation.'.$name) }}" class="rt-nav-link {{ $transportActive?'is-active':'' }}" @if($transportActive) aria-current="page" @endif>
-                                        <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$icon] !!}</svg></span>
-                                        <span>{{ $label }}</span>
+                                @if($rtUnavailable)
+                                    <span class="rt-nav-link" aria-disabled="true" title="Wallet top-ups are unavailable outside the enabled sandbox mock">
+                                        <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$rtItem[3]] !!}</svg></span>
+                                        <span>{{ $rtItem[0] }}<small class="rt-nav-unavailable">Sandbox mock disabled</small></span>
+                                    </span>
+                                @else
+                                    <a href="{{ $rtUrl }}" title="{{ $rtItem[4] }}" @class(['rt-nav-link', 'is-active' => $rtItemActive]) @if($rtItemActive) aria-current="page" @endif>
+                                        <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$rtItem[3]] !!}</svg></span>
+                                        <span>{{ $rtItem[0] }}</span>
                                     </a>
-                                @endforeach
-                            </div>
-                        </details>
+                                @endif
+                            @endforeach
+
+                            @if(isset($rtSection['label']))
+                                    </div>
+                                </details>
+                            @endif
+                        @endforeach
+
+                        @if(isset($rtMenu['label']))
+                                </div>
+                            </details>
                         @endif
-                    @endif
-
+                    @endforeach
                 </div>
-
             @endif
-
         @endforeach
-
     </nav>
 
     <div class="rt-sidebar-bottom">

@@ -517,3 +517,7 @@ Route::prefix('admin/amendments')->name('admin.amendments.')->middleware(['auth'
     Route::post('/{amendment}', [$controller, 'action'])->whereUuid('amendment')
         ->middleware(['admin.permission:bookings.manage', 'throttle:10,1,admin-amendments:'])->name('action');
 });
+
+require __DIR__.'/transportation_commercial_admin.php';
+
+require __DIR__.'/transportation_bus_admin.php';

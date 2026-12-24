@@ -471,3 +471,7 @@ Route::prefix('b2b')->middleware(['auth:sanctum', 'b2b.api.permission:bookings.v
     Route::get('/amendments/{amendment}', [$controller, 'show'])->whereUuid('amendment');
     Route::post('/amendments/{amendment}/actions', [$controller, 'action'])->whereUuid('amendment');
 });
+
+require __DIR__.'/transportation_commercial_api.php';
+
+require __DIR__.'/transportation_bus_api.php';
