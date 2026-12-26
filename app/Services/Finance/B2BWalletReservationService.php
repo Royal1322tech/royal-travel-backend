@@ -86,9 +86,21 @@ final class B2BWalletReservationService
      */
     public function payConfirmed(string $bookingId, int $amountCents, int $actorId, callable $afterLocks): void
     {
-        DB::transaction(function () use ($bookingId, $amountCents, $actorId, $afterLocks): void {
+        $this->payConfirmedInternal($bookingId, $amountCents, $actorId, $afterLocks, false);
+    }
+
+    /** Internal bus fulfilment only, within the same transaction as the core booking and resource allocation. */
+    public function payConfirmedBus(string $bookingId, int $amountCents, int $actorId): void
+    {
+        if (DB::transactionLevel() < 1) throw new LogicException('Bus payment requires a fulfilment transaction.');
+        $this->payConfirmedInternal($bookingId, $amountCents, $actorId, static function (): void {}, true);
+    }
+
+    private function payConfirmedInternal(string $bookingId, int $amountCents, int $actorId, callable $afterLocks, bool $bus): void
+    {
+        DB::transaction(function () use ($bookingId, $amountCents, $actorId, $afterLocks, $bus): void {
             $booking = $this->booking($bookingId);
-            $companyId = $this->validateBooking($booking);
+            $companyId = $this->validateBooking($booking, $bus);
             $this->lockCompany($companyId);
             $account = $this->walletAccount($companyId);
             if ($this->reservation($bookingId) !== null) {
@@ -112,11 +124,11 @@ final class B2BWalletReservationService
             ]);
             DB::table('rt_b2b_finance_accounts')->where('company_id', $companyId)
                 ->update(['wallet_cents' => $wallet - $amountCents, 'updated_at' => now()]);
-            $this->recordCapture($companyId, $bookingId, $amountCents, $wallet - $amountCents, $account, $actorId);
+            $this->recordCapture($companyId, $bookingId, $amountCents, $wallet - $amountCents, $account, $actorId, $bus);
         }, 3);
     }
 
-    private function recordCapture(string $companyId, string $bookingId, int $amountCents, int $walletAfter, object $account, int $actorId): void
+    private function recordCapture(string $companyId, string $bookingId, int $amountCents, int $walletAfter, object $account, int $actorId, bool $bus = false): void
     {
         $reference = 'booking:'.$bookingId.':wallet:capture';
         DB::table('rt_b2b_finance_entries')->insert([
@@ -129,7 +141,7 @@ final class B2BWalletReservationService
             'used_after_cents' => (int) $account->credit_used_cents,
             'frozen_after' => (bool) $account->credit_frozen,
             'reference' => $reference,
-            'reason' => 'Wallet payment for confirmed hotel booking '.$bookingId,
+            'reason' => 'Wallet payment for confirmed '.($bus ? 'bus' : 'hotel').' booking '.$bookingId,
             'actor_id' => $actorId,
             'created_at' => now(),
         ]);
@@ -240,12 +252,12 @@ final class B2BWalletReservationService
             ?? throw ValidationException::withMessages(['booking' => 'Booking not found.']);
     }
 
-    private function validateBooking(object $booking): string
+    private function validateBooking(object $booking, bool $bus = false): string
     {
-        if ($booking->channel !== 'b2b' || $booking->service_type !== 'hotel'
+        if ($booking->channel !== 'b2b' || ($bus ? ($booking->service_type !== 'transport' || ($booking->source ?? null) !== 'bus') : $booking->service_type !== 'hotel')
             || ! $booking->company_id || trim((string) $booking->currency) !== 'USD'
             || $booking->approved_total === null) {
-            throw ValidationException::withMessages(['booking' => 'Not an approved USD B2B hotel booking.']);
+            throw ValidationException::withMessages(['booking' => 'Not an approved USD B2B booking for this payment flow.']);
         }
         $order = DB::table('rt_orders')->where('id', $booking->order_id)->first();
         if (! $order || $order->company_id !== $booking->company_id

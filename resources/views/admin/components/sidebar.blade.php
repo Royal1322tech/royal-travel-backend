@@ -558,7 +558,7 @@
                                 @if($rtUnavailable)
                                     <span class="rt-nav-link" aria-disabled="true" title="Wallet top-ups are unavailable outside the enabled sandbox mock">
                                         <span class="rt-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $icons[$rtItem[3]] !!}</svg></span>
-                                        <span>{{ $rtItem[0] }}<small class="rt-nav-unavailable">Sandbox mock disabled</small></span>
+                                        <span>{{ $rtItem[0] }} — unavailable<small class="rt-nav-unavailable">Sandbox mock disabled</small></span>
                                     </span>
                                 @else
                                     <a href="{{ $rtUrl }}" title="{{ $rtItem[4] }}" @class(['rt-nav-link', 'is-active' => $rtItemActive]) @if($rtItemActive) aria-current="page" @endif>
