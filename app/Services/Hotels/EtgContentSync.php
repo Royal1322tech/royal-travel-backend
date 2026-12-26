@@ -118,9 +118,9 @@ final class EtgContentSync
             $batch = $count ? array_slice($hids, $position % $count, (int) config('etg_content.batch_size')) : [];
             $hotels = $batch ? $this->api->hotels($batch, $language) : [];
             $received = array_column($hotels, 'hid');
-            if (!array_is_list($hotels) || count($hotels) !== count($batch) || count($received) !== count($batch)
-                || array_diff($batch, $received)) {
-                throw new RuntimeException('Incomplete or unexpected hotel content batch.');
+            if (!array_is_list($hotels) || count($received) !== count($hotels)
+                || count($received) !== count(array_unique($received)) || array_diff($received, $batch)) {
+                throw new RuntimeException('Unexpected hotel content batch.');
             }
             $position += count($batch);
             $done = $position === $total;

@@ -126,9 +126,21 @@ final class EtgContentSyncTest extends TestCase
 
         $this->override['hotel_content_by_ids/'] = fn () => Http::response(['status' => 'ok', 'data' => []]);
         $checkpoint = DB::table('rt_etg_sync_progress')->first();
-        $this->fails('Incomplete');
-        $this->assertEquals($checkpoint, DB::table('rt_etg_sync_progress')->first());
+        $this->sync();
+        $this->assertNotEquals($checkpoint, DB::table('rt_etg_sync_progress')->first());
         $this->assertEquals($this->hotel(13, 'en'), app(RateHawkHotelContentService::class)->getHotel(13));
+    }
+
+    public function test_missing_content_advances_checkpoint_without_deleting_existing_hotel(): void
+    {
+        config(['etg_content.languages' => 'en', 'etg_content.pages' => 1]);
+        $this->ids = [11, 12];
+        $this->sync();
+        $this->override['hotel_content_by_ids/'] = fn () => Http::response(['status' => 'ok', 'data' => []]);
+        $this->sync();
+        $this->assertDatabaseCount('rt_etg_hotel_content', 2);
+        $this->assertDatabaseHas('rt_hotels', ['name_en' => 'en 12']);
+        $this->assertNull(DB::table('rt_etg_sync_progress')->value('hids'));
     }
 
     public function test_rate_limits_and_transient_errors_retry_with_a_bounded_budget(): void
