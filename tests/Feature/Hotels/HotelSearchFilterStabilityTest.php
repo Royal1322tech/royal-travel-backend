@@ -83,6 +83,18 @@ final class HotelSearchFilterStabilityTest extends TestCase
         $this->assertSame('فندق 101', $ar['data']['hotels'][0]['name']);
     }
 
+    public function test_local_reader_skips_only_a_hid_without_static_content(): void
+    {
+        config(['etg_content.local_reader' => true]);
+        $this->failingHid = 103;
+        $result = $this->search('en');
+
+        $this->assertTrue($result['success']);
+        $this->assertSame([101], array_column($result['data']['hotels'], 'hid'));
+        $this->assertSame(1, $result['data']['total']);
+        $this->assertSame('HOTEL_SEARCH_PREVIEW', $result['code']);
+    }
+
     public function test_a_hotel_whose_details_fail_is_never_dropped_silently(): void
     {
         $this->failingHid = 103;
