@@ -102,9 +102,11 @@ final class RateHawkBookingService
 
     /**
      * The exact deposit option that startBooking() submits to the supplier:
-     * the FIRST deposit option without card data whose amount is a supported
-     * decimal string and whose currency is an ISO code. Callers that validate
-     * the deposit amount MUST use this method so they check the same option.
+     * the FIRST deposit option that requires neither card data nor CVC, whose
+     * amount is a supported decimal string and whose currency is an ISO code.
+     * This integration does not collect card details or run an ACS challenge.
+     * Callers that validate the deposit amount MUST use this method so they
+     * check the same option.
      */
     public static function selectDeposit(mixed $paymentOptions): ?array
     {
@@ -116,6 +118,9 @@ final class RateHawkBookingService
                 continue;
             }
             if (($option['is_need_credit_card_data'] ?? false) !== false) {
+                continue;
+            }
+            if (($option['is_need_cvc'] ?? false) !== false) {
                 continue;
             }
             if (self::validAmount($option['amount'] ?? null)

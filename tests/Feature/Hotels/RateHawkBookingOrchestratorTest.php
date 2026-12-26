@@ -433,6 +433,18 @@ final class RateHawkBookingOrchestratorTest extends TestCase
         });
     }
 
+    public function test_cvc_required_deposit_is_rejected_before_finish(): void
+    {
+        $this->withFixture(function (string $bookingId, string $companyId): void {
+            $attempt = $this->preparedFormReady($bookingId);
+            $form = $this->form($attempt['partner_order_id']);
+            $form['payment_types'][0]['is_need_cvc'] = true;
+
+            $this->assertFinishRejected($bookingId, $companyId, $attempt['attempt_id'], $form,
+                $this->validRooms(), 'Valid deposit payment option is required.');
+        });
+    }
+
     public function test_invalid_guest_name_with_valid_matching_deposit_is_rejected_before_claim(): void
     {
         $this->withFixture(function (string $bookingId, string $companyId): void {
