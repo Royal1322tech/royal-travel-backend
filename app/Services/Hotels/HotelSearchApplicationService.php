@@ -143,6 +143,7 @@ final class HotelSearchApplicationService
         // Content-dependent filters must inspect every candidate, not just the page.
         // This may be expensive on large searches; content service caching is important.
         if ($needsContent) {
+            $localReader = config('etg_content.local_reader');
             // Stars and amenities don't depend on the language, so they are checked against one
             // shared (English) content cache: the same search gives the same hotels in every
             // language. Names and addresses are matched, and sorted, in the requested language.
@@ -171,7 +172,11 @@ final class HotelSearchApplicationService
                     $content = null;
                 }
                 if (!is_array($content)) {
-                    // Never drop a hotel silently: a partial filtered result would show a wrong total.
+                    if ($localReader) {
+                        // A supplier HID without static content cannot be evaluated against
+                        // static filters. Keep the rest of the live inventory discoverable.
+                        continue;
+                    }
                     $unavailable++;
                     continue;
                 }
